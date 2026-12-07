@@ -1,14 +1,16 @@
 <script>
   // Les événements du moment : la roue et l'objectif commun. Dates, tours et paliers viennent du jeu ; le panneau disparaît
   // quand il n'y a rien. Le serveur revérifie chaque clic avant de l'envoyer.
+  import { untrack } from 'svelte';
   import { call } from '../lib/api.js';
   import { clock, fmt, plural } from '../lib/format.js';
   import { collectionChanged, nowSrv, refreshMe, run, toast, ui } from '../lib/store.svelte.js';
+  import { season } from '../lib/season.svelte.js';
   import { tick } from '../lib/ticker.svelte.js';
   import Icon from '../ui/Icon.svelte';
 
   let wheel = $state.raw(null), goal = $state.raw(null), won = $state('');
-  call('wheel_get').then((r) => { if (r.ok) wheel = r.wheel; });
+  $effect(() => { void season.spins; untrack(() => call('wheel_get').then((r) => { if (r.ok) wheel = r.wheel; })); });
   call('goal_get').then((r) => { if (r.ok) goal = r.goal; });
 
   const hasWheel = $derived(!!wheel && (wheel.open || wheel.can));

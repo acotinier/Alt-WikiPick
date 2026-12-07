@@ -77,9 +77,15 @@ function seasonState() {
       text: kind === 'legende' ? 'Vingt cartes, dont une légendaire garantie.' : 'Une récompense de la saison.', n: kind === 'paquets' ? (n % 3) + 1 : kind === 'wikiki' ? n * 40 : 1, key: kind === 'dos' ? 'lagon' : kind === 'cadre' ? 'laiton' : '', xp: n * 100,
       rarity: rar[Math.min(5, Math.floor(n / 9))], card: null, bonus: false, badge: false };
     if (kind === 'carte' && n !== 45) base.card = card(n, 'L');
-    return base;
+    return { ...base, required: n, free: false, line: 'pro', endless: false, received: 0 };
   });
-  return { ok: true, season: { key: 's1', name: 'Saison 1', levels: 50, open: true, future: false, left: 86400 * 21 + 3600 * 5, in: 0, free: [3, 5, 8, 12, 14, 18, 24, 26, 29, 32, 37, 39, 42, 47] },
+  // la ligne gratuite (numéros à part), un bonus après le 50 et la récompense sans fin
+  const extra = (level, required, kind, title, more) => ({ level, required, kind, title, text: 'Une récompense de la saison.', n: 1, key: '', xp: required * 100, rarity: 'R', card: null, bonus: false, badge: false,
+    free: true, line: 'free', endless: false, received: 0, ...more });
+  levels.push(...[5, 8, 20, 30, 40].map((r) => extra(100 + r, r, r === 20 ? 'roue' : 'wikiki', r === 20 ? 'Un tour de roue' : `${r * 10} Wikiki`, { n: r === 20 ? 1 : r * 10 })),
+    extra(51, 51, 'epique', 'Paquets épiques', { free: false, line: 'pro' }), extra(60, 52, 'paquets', 'Des paquets sans limite', { free: false, line: 'pro', endless: true, n: 2 }));
+  levels.sort((a, b) => a.required - b.required);
+  return { ok: true, season: { key: 's1', name: 'Saison 1', levels: 50, open: true, future: false, left: 86400 * 21 + 3600 * 5, in: 0, free: [] },
     me: { level: L.level, xp: L.level * 100 + 40, xp_level: L.level * 100, xp_next: (L.level + 1) * 100, subscriber: L.sub, taken: L.taken, active_minutes: 0 }, levels,
     rules: { pack: 10, gold_pack: 30, market_first: 3, bid: 5, sale: 5, bid_after: 1, market_hour: 4, wbc: 50, active_xp: 2, active_every: 5, active_max: 60, cards: { PC: 1, R: 3, SR: 8, UR: 20, L: 50, M: 150 }, shiny: 20 } };
 }
@@ -238,11 +244,11 @@ const H = {
     const st = seasonState(), it = st.levels.find((x) => x.level === lv);
     if (!it) return { ok: false, error: 'Niveau inconnu.' };
     if (S.season.taken.includes(lv)) return { ok: false, error: 'Cette récompense est déjà récupérée.' };
-    if (lv > S.season.level) return { ok: false, error: "Ce niveau n'est pas encore atteint." };
-    if (!st.season.free.includes(lv) && !S.season.sub) return { ok: false, error: 'Cette récompense est réservée aux abonnés WIKI-PRO.' };
+    if (it.required > S.season.level) return { ok: false, error: "Ce niveau n'est pas encore atteint." };
+    if (!it.free && !S.season.sub) return { ok: false, error: 'Cette récompense est réservée aux abonnés WIKI-PRO.' };
     S.season.taken.push(lv);
     const cards = it.kind === 'legende' || it.kind === 'mythique' ? Array.from({ length: 20 }, (_, i) => card(i + 3, i === 19 ? (it.kind === 'mythique' ? 'M' : 'L') : ['C', 'C', 'PC', 'R'][i % 4], { new: i % 5 === 0, ids: [i + 1] })) : [];
-    return { ok: true, title: it.title, kind: it.kind, cards, mythic: it.kind === 'mythique', merge: null, badge: false, state: seasonState(), me: me() };
+    return { ok: true, title: it.title, kind: it.kind, cards, mythic: it.kind === 'mythique', merge: null, badge: false, stored: false, state: seasonState(), me: me() };
   },
   season_active: () => ({ ok: true, sent: true, open: true, reason: '', wait: 2, level: S.season.level, xp: S.season.level * 100 + 45, xp_level: S.season.level * 100, xp_next: (S.season.level + 1) * 100, subscriber: S.season.sub, active_minutes: 5, to_take: 1 }),
   season_equip: (kind, key) => ({ ok: true, kind, key }),

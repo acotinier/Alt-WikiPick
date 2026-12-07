@@ -4,7 +4,7 @@
   import { call } from '../lib/api.js';
   import { clock, color, fmt, plural } from '../lib/format.js';
   import { app, collectionChanged, run, toast, ui } from '../lib/store.svelte.js';
-  import { levelProgress, levelState, loadSeason, season } from '../lib/season.svelte.js';
+  import { endlessLeft, levelProgress, levelState, loadSeason, season } from '../lib/season.svelte.js';
   import ConfirmButton from '../ui/ConfirmButton.svelte';
   import Empty from '../ui/Empty.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -12,14 +12,20 @@
   import Sheet from '../ui/Sheet.svelte';
 
   const KIND = { paquets: 'Paquets', dore: 'Paquet doré', wikiki: 'Wikiki', dos: 'Dos de carte', carte: 'Carte exclusive', skin: 'Skin de carte', cadre: 'Cadre de photo',
-    vitrine: 'Vitrine', fond: 'Fond de vitrine', legende: 'Paquet légendaire', mythique: 'Paquet mythique' };
+    vitrine: 'Vitrine', fond: 'Fond de vitrine', legende: 'Paquet légendaire', mythique: 'Paquet mythique', roue: 'Roue de Noël', chromatique: 'Paquet chromatique',
+    epique: 'Paquets épiques', exceptionnel: 'Paquets exceptionnels', megavitrine: 'Profil' };
   const SITE = 'https://wiki-pick.com/season-pass';
   const d = $derived(season.d);
   const tone = (r) => (r === 'C' ? 'var(--ivory-2)' : color(r));
   let sel = $state(null), rules = $state(false), track = $state(null);
 
   loadSeason(true);
-  const first = $derived(d && (d.levels.find((x) => levelState(d, x) === 'ready') || d.levels.find((x) => x.level > d.me.level) || d.levels[0]));
+  const next = (x) => x.required > d.me.level;
+  const first = $derived(d && (d.levels.find((x) => levelState(d, x) === 'ready') || d.levels.find((x) => next(x) && (x.free || d.me.subscriber)) || d.levels.find(next) || d.levels[0]));
+  const groups = $derived(!d ? [] : d.levels.some((x) => x.line === 'free')
+    ? [['Ligne gratuite', d.levels.filter((x) => x.line === 'free')], ['Ligne WIKI-PRO', d.levels.filter((x) => x.line !== 'free')]] : [['', d.levels]]);
+  const levelName = (x) => (x.bonus ? 'Bonus' : x.endless ? 'Sans fin' : `Niveau ${x.required}`);
+  const goal = (x) => (x.endless && d.me.level >= x.required - 1 && d.me.xp_next ? d.me.xp_next : x.xp);
   $effect(() => { if (d && sel == null && first) sel = first.level; });
   const item = $derived(d && d.levels.find((x) => x.level === sel));
   const st = $derived(d && item ? levelState(d, item) : '');
@@ -38,8 +44,10 @@
     season.d = r.state.levels.length ? r.state : season.d;
     if (r.me) app.me = { ...app.me, ...r.me };
     collectionChanged();
+    if (r.kind === 'roue') season.spins++;
     if (r.cards.length) ui.haul = { title: r.mythic ? 'Ton paquet mythique' : 'Ton paquet légendaire', hint: `${plural(r.cards.length, 'carte')}, dont une ${r.mythic ? 'mythique' : 'légendaire'} garantie.`, cards: r.cards };
-    else if (r.merge) toast(`Fusion : ${r.merge.from} devient ${r.merge.to}.`, 'good', 7000);
+    else if (r.merge) toast(`Tu avais déjà ${r.merge.from} : ${r.merge.to} rejoint ta collection.`, 'good', 7000);
+    else if (r.stored) toast(`${r.title} : ajouté à tes paquets.`, 'good');
     else toast(`${r.title} : c'est à toi !`, 'good');
     if (r.badge) toast("Un insigne de saison est maintenant à côté de ton pseudo.", 'good');
   });
@@ -67,31 +75,31 @@
       <div class="trk"><i style:width="{pct}%"></i></div>
       <div class="meta num"><span>{d.me.xp_next ? `${fmt(d.me.xp)} / ${fmt(d.me.xp_next)} XP` : `${fmt(d.me.xp)} XP · niveau maximum`}</span><span>{d.season.open ? `se termine dans ${when(left)}` : 'terminée'}</span></div>
     </div>
-  {#if !d.me.subscriber}<p class="note">{d.season.free.length} récompenses gratuites · les autres avec WIKI-PRO</p>{/if}
+  {#if !d.me.subscriber}<p class="note">{groups.length > 1 ? 'La ligne gratuite est pour tout le monde · la ligne WIKI-PRO pour les abonnés' : `${d.levels.filter((x) => x.free).length} récompenses gratuites · les autres avec WIKI-PRO`}</p>{/if}
 
   {#if item}
     <section class="stage" style:--rc={tone(item.rarity)} class:reserved={st === 'reserved'}>
       <div class="rays" aria-hidden="true"></div>
       <div class="obj" class:tall={item.kind === 'carte' && item.card}><RewardArt {item} big /></div>
       <div class="txt">
-        <p class="kind">{KIND[item.kind] || ''} · {item.bonus ? 'Bonus' : `Niveau ${item.level}`}</p>
+        <p class="kind">{KIND[item.kind] || ''} · {levelName(item)}{item.line === 'free' ? ' · gratuit' : item.line === 'pro' ? ' · WIKI-PRO' : ''}</p>
         <h2 class="serif">{item.title}</h2>
         {#if item.text}<p class="desc">{item.text}</p>{/if}
         <div class="act">
           {#if st === 'ready'}
-            <ConfirmButton variant="primary" block label={item.kind === 'legende' || item.kind === 'mythique' ? 'Récupérer et ouvrir' : 'Récupérer'} onconfirm={take} />
+            <ConfirmButton variant="primary" block label={item.endless ? `Récupérer ${plural(endlessLeft(d, item) * item.n, 'paquet')}` : item.kind === 'legende' || item.kind === 'mythique' ? 'Récupérer et ouvrir' : 'Récupérer'} onconfirm={take} />
           {:else if st === 'taken'}
             <span class="done"><Icon name="check" /> Récupérée</span>
             {#if item.kind === 'dos'}<button class="btn small" onclick={() => equip('dos')}>Utiliser ce dos</button>{/if}
             {#if item.kind === 'cadre'}<button class="btn small" onclick={() => equip('cadre')}>Mettre sur ma photo</button>{/if}
-            {#if ['skin', 'vitrine', 'fond'].includes(item.kind)}<a class="btn small" href="https://wiki-pick.com/" target="_blank" rel="noopener noreferrer"><Icon name="out" />Sur wiki-pick.com</a>{/if}
+            {#if ['skin', 'vitrine', 'fond', 'megavitrine'].includes(item.kind)}<a class="btn small" href="https://wiki-pick.com/" target="_blank" rel="noopener noreferrer"><Icon name="out" />Sur wiki-pick.com</a>{/if}
           {:else if st === 'reserved'}
             <span class="lockl"><Icon name="lock" /> Réservée aux abonnés WIKI-PRO</span>
             <a class="btn small" href={SITE} target="_blank" rel="noopener noreferrer"><Icon name="out" />Voir sur le site</a>
           {:else if st === 'soon'}
             <span class="lockl">Niveau atteint · la carte arrive bientôt</span>
           {:else}
-            <span class="lockl"><Icon name="lock" /> Encore {fmt(Math.max(0, item.xp - d.me.xp))} XP</span>
+            <span class="lockl"><Icon name="lock" /> Encore {fmt(Math.max(0, goal(item) - d.me.xp))} XP</span>
           {/if}
         </div>
       </div>
@@ -99,14 +107,17 @@
   {/if}
 
   <div class="band" bind:this={track}>
-    {#each d.levels as x (x.level + (x.bonus ? 'b' : ''))}
+    {#each groups as [title, list] (title)}
+    {#if title}<h3 class="line">{title}</h3>{/if}
+    {#each list as x (x.level)}
       {@const st = levelState(d, x)}
-      <button class="cell {st}" class:on={x.level === sel && !!item && x.bonus === item.bonus} data-l={x.level} style:--rc={tone(x.rarity)} onclick={() => (sel = x.level)}
-        title={`${x.bonus ? 'Bonus' : 'Niveau ' + x.level} : ${x.title}`}>
-        <span class="n num">{x.bonus ? '★' : x.level}</span>
+      <button class="cell {st}" class:on={x.level === sel} data-l={x.level} style:--rc={tone(x.rarity)} onclick={() => (sel = x.level)}
+        title={`${levelName(x)} : ${x.title}`}>
+        <span class="n num">{x.bonus ? '★' : x.endless ? '∞' : x.required}</span>
         <span class="mini"><RewardArt item={x} /></span>
         <span class="st">{#if st === 'taken'}<Icon name="check" />{:else if st === 'ready'}<i class="dot"></i>{:else if st === 'reserved'}<Icon name="lock" />{:else if st === 'locked'}<Icon name="clock" />{/if}</span>
       </button>
+    {/each}
     {/each}
   </div>
 
@@ -151,8 +162,9 @@
   .lockl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
   .stage.reserved .obj { filter: saturate(.6); }
 
-  .band { position: relative; flex: 1 1 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); grid-auto-rows: 78px; align-content: start; gap: 6px; max-height: 260px; overflow-y: auto; padding: 2px; }
-  .cell { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 2px; min-width: 0; padding: 4px 3px; cursor: pointer; color: var(--muted);
+  .band { position: relative; flex: 1 1 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 6px; max-height: 260px; overflow-y: auto; padding: 2px; }
+  .line { grid-column: 1 / -1; align-self: end; font: 600 12px var(--sans); color: var(--muted); padding-top: 4px; }
+  .cell { height: 78px; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 2px; min-width: 0; padding: 4px 3px; cursor: pointer; color: var(--muted);
     background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--rad-m); }
   .cell .n { font: 600 11px var(--sans); } .cell .mini { width: 100%; min-height: 0; overflow: hidden; display: grid; place-items: center; }
   .cell .st { height: 12px; display: grid; place-items: center; font-size: 11px; }

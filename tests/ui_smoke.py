@@ -30,7 +30,7 @@ const D = __DATA__;
 window.__spTaken=[3]; window.__spSub=false; window.__actEvery=250;
 window.__season=()=>({ok:true,season:{key:'s1',name:'Saison 1',levels:50,open:true,future:false,left:90000,in:0,free:[3,5,8,12]},
   me:{level:12,xp:1240,xp_level:1200,xp_next:1300,subscriber:window.__spSub,taken:window.__spTaken.slice(),active_minutes:0},
-  levels:Array.from({length:50},(_,i)=>{const n=i+1;return {level:n,kind:n===10?'legende':n%3?'wikiki':'paquets',title:(n===10?'Paquet légendaire':'Niveau '+n+' <b>x</b>'),text:'',n:2,key:'',xp:n*100,rarity:'R',card:null,bonus:false,badge:false};}),
+  levels:Array.from({length:50},(_,i)=>{const n=i+1;return {level:n,kind:n===10?'legende':n%3?'wikiki':'paquets',required:n,free:[3,5,8,12].includes(n),line:'',endless:false,received:0,title:(n===10?'Paquet légendaire':'Niveau '+n+' <b>x</b>'),text:'',n:2,key:'',xp:n*100,rarity:'R',card:null,bonus:false,badge:false};}),
   rules:{pack:10,gold_pack:30,market_first:3,bid:5,sale:5,bid_after:1,market_hour:4,wbc:50,active_xp:2,active_every:5,active_max:60,cards:{PC:1,R:3},shiny:20}});
 window.__hidden=[]; window.__tags=D.tags.slice();
 const INFO = {odds:{M:0.1,L:0.5,UR:2,SR:8,R:30,PC:70,C:100}, bank:{C:1,PC:3,R:10,SR:40,UR:100,L:500,M:2000}, shinyOdds:0.2, perPack:5};

@@ -4,7 +4,7 @@
 import { call } from './api.js';
 import { app, toast } from './store.svelte.js';
 
-export const season = $state({ d: null, loading: false, error: '' });
+export const season = $state({ d: null, loading: false, error: '', spins: 0 }); // spins : tours de roue gagnés ici, la roue se relit
 
 export async function loadSeason(force = false) {
   if (season.loading || (season.d && !force)) return;
@@ -49,12 +49,14 @@ export const levelProgress = (d) => {
   return !b ? 1 : Math.max(0, Math.min(1, (xp - a) / Math.max(1, b - a)));
 };
 
-// ce qu'un joueur peut faire d'un niveau : prise, réservé aux abonnés, atteint, ou encore verrouillé
+// la récompense « sans fin » : combien en attendent (une de plus à chaque niveau passé)
+export const endlessLeft = (d, item) => Math.max(0, d.me.level - item.required + 1 - item.received);
+
+// ce qu'un joueur peut faire d'une récompense : prise, réservé aux abonnés, atteint, ou encore verrouillé (mêmes règles que Service.season_take)
 export const levelState = (d, item) => {
-  const reached = Math.min(item.level, d.season.levels) <= d.me.level;
-  if (d.me.taken.includes(item.level)) return 'taken';
-  if (!d.season.free.includes(item.level) && !d.me.subscriber) return 'reserved';
-  if (!reached) return 'locked';
+  if (!item.endless && d.me.taken.includes(item.level)) return 'taken';
+  if (!item.free && !d.me.subscriber) return 'reserved';
+  if (item.endless ? !endlessLeft(d, item) : item.required > d.me.level) return 'locked';
   if (item.kind === 'carte' && !item.card) return 'soon';
   return 'ready';
 };

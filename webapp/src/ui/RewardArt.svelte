@@ -5,9 +5,9 @@
   import Icon from './Icon.svelte';
   let { item, big = false } = $props();
   const k = $derived(item.kind);
-  const packs = $derived(['paquets', 'dore', 'legende', 'mythique'].includes(k));
-  const tone = $derived(k === 'dore' ? 'gold' : k === 'legende' ? 'ember' : k === 'mythique' ? 'night' : 'plum');
-  const sub = $derived(k === 'legende' ? 'Légendaire garantie' : k === 'mythique' ? 'Mythique garantie' : k === 'dore' ? 'Paquet doré' : '');
+  const packs = $derived(['paquets', 'dore', 'legende', 'mythique', 'chromatique', 'epique', 'exceptionnel'].includes(k));
+  const tone = $derived(k === 'dore' || k === 'exceptionnel' ? 'gold' : k === 'legende' ? 'ember' : k === 'mythique' || k === 'chromatique' ? 'night' : 'plum');
+  const sub = $derived(k === 'legende' ? 'Légendaire garantie' : k === 'mythique' ? 'Mythique garantie' : k === 'dore' ? 'Paquet doré' : k === 'chromatique' ? 'Chromatique garantie' : k === 'epique' ? '100 % épiques' : k === 'exceptionnel' ? '100 % exceptionnelles' : '');
 </script>
 
 <div class="art" class:big style:--rc={color(item.rarity)}>
@@ -28,7 +28,7 @@
   {:else if k === 'cadre'}
     <div class="ring"><span class="serif">A</span></div>
   {:else}
-    <div class="misc"><Icon name={k === 'skin' ? 'spark' : 'cards'} /></div>
+    <div class="misc"><Icon name={k === 'skin' || k === 'roue' ? 'spark' : 'cards'} />{#if k === 'roue' && item.n > 1}<i class="times num">×{item.n}</i>{/if}</div>
   {/if}
 </div>
 

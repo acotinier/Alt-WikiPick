@@ -429,11 +429,12 @@ with sync_playwright() as p:
     pg.select_option(".troph-p select.titles", "t1"); pg.wait_for_timeout(400)
     assert calls(pg, "trophy_title")[-1][1:] == ["t1"]
 
-    assert "niveau 12" in pg.inner_text(".season-p .ph") and pg.locator(".cell").count() == 50
+    assert "niveau 12" in pg.inner_text(".season-p .ph") and pg.locator(".cell").count() == 57
     assert "WIKI-PRO" in pg.inner_text(".season-p .note"), "sans abonnement : les récompenses gratuites sont annoncées"
     reset(pg)
     pg.locator(".season-p .stage .btn.primary").click(); pg.wait_for_timeout(500)
-    assert [c[1] for c in calls(pg, "season_take")] == [8] and "c'est à toi" in pg.inner_text(".toasts"), "un clic = une récompense"
+    assert [c[1] for c in calls(pg, "season_take")] == [105] and "c'est à toi" in pg.inner_text(".toasts"), "un clic = une récompense, ligne gratuite sans abonnement"
+    assert "Ligne gratuite" in pg.inner_text(".season-p .band") and "Ligne WIKI-PRO" in pg.inner_text(".season-p .band")
     pg.click(".cell[data-l='10']"); pg.wait_for_timeout(300)
     assert "WIKI-PRO" in pg.inner_text(".stage") and pg.locator(".stage .btn.primary, .stage .btn.armed").count() == 0, "réservée : aucun bouton"
     pg.evaluate("window.__mock.season.sub = true"); go(pg, "me", ".albumsb"); go(pg, "progress", ".season-p .stage"); pg.wait_for_timeout(500)

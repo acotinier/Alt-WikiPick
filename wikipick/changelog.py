@@ -7,6 +7,10 @@ SITE_NEWS_URL = "https://wiki-pick.com/nouveautes"
 
 # kind : new (nouveau) | better (amélioré) | fix (corrigé)
 CHANGELOG = [
+    {"version": "0.6.2", "date": "2026-12-07", "title": "Le Season Pass revient", "items": [
+        ("fix", "Le Season Pass affichait « Le site a été mis à jour » et ne s'ouvrait plus."),
+        ("new", "Ligne gratuite, niveaux bonus, récompense sans fin et nouvelles récompenses (roue, paquets spéciaux)."),
+    ]},
     {"version": "0.6.1", "date": "2026-12-07", "title": "Fini les « Trop de requêtes »", "items": [
         ("fix", "Web : quand le Season Pass ne répondait pas, il était redemandé en boucle et bloquait tout le reste avec « Trop de requêtes »."),
         ("fix", "Web : le suivi d'un lot de paquets ne compte plus dans le quota d'appels."),

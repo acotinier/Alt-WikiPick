@@ -276,31 +276,42 @@ def _names(v):
     return [str(n) for n in v if isinstance(n, str)][:50] if isinstance(v, list) else []
 
 
-SEASON_GENRES = ("paquets", "dore", "wikiki", "dos", "carte", "skin", "cadre", "vitrine", "fond", "legende", "mythique")
+SEASON_GENRES = ("paquets", "dore", "wikiki", "dos", "carte", "skin", "cadre", "vitrine", "fond", "legende", "mythique",
+                 "roue", "chromatique", "epique", "exceptionnel", "megavitrine")
 
 
 def parse_season(d):
-    """Season Pass (`GET /api/saison`, et `etat` de `POST /api/saison/prendre`) -> dict lisible. Forme lue dans saison.js du site (jamais
+    """Season Pass (`GET /api/saison?p=4`, et `etat` de `POST /api/saison/prendre`) -> dict lisible. Forme lue dans saison.js du site (jamais
     observée en vrai) : saison{cle, nom, niveaux, ouverte, avenir, reste, dans, gratuits[]}, moi{niveau, xp, xpNiveau, xpSuivant, abonne, pris[],
-    actifMinutes}, niveaux[{niveau, genre, titre, texte, n, cle, xp, rarete, carte?, bonus?, insigne?}], regles{...}.
+    actifMinutes}, regles{...}, et quatre listes de récompenses : niveaux, libres (ligne gratuite), primes, primesLibres (niveaux bonus), avec
+    des `null` dans les lignes gratuites. Un objet : {niveau (identifiant), requis?, gratuit?, genre, titre, texte, n, cle, xp, rarete, carte?,
+    bonus?, insigne?, sansFin?, recus?}. Sortie : une seule liste, triée par niveau requis.
     Le serveur décide de tout (barème, XP, ce qui est pris) ; ici on ne fait que décoder, sur liste blanche."""
     d = d if isinstance(d, dict) else {}
     s, m, r = (d.get(k) if isinstance(d.get(k), dict) else {} for k in ("saison", "moi", "regles"))
     ints = lambda v: [i for i in (_to_int(x) for x in v if not isinstance(x, bool)) if i > 0] if isinstance(v, list) else []  # noqa: E731
-    levels = []
-    for x in d.get("niveaux") or []:
-        if not isinstance(x, dict) or _to_int(x.get("niveau")) < 1:
+    base, free = _to_int(s.get("niveaux"), 50), ints(s.get("gratuits"))
+    rows = {k: d[k] if isinstance(d.get(k), list) else [] for k in ("niveaux", "libres", "primes", "primesLibres")}
+    two = any(isinstance(x, dict) for x in rows["libres"])
+    levels, seen = [], set()
+    for src, x in ((k, x) for k, v in rows.items() for x in v):
+        if not isinstance(x, dict) or _to_int(x.get("niveau")) < 1 or _to_int(x["niveau"]) in seen:
             continue
+        num = _to_int(x["niveau"])
+        seen.add(num)
         card = expand_pack_card(x["carte"]) if isinstance(x.get("carte"), dict) and x["carte"].get("cid") else None
         genre = x.get("genre") if x.get("genre") in SEASON_GENRES else "paquets"
-        levels.append({"level": _to_int(x["niveau"]), "kind": genre, "title": str(x.get("titre") or "")[:120], "text": str(x.get("texte") or "")[:400],
+        levels.append({"level": num, "required": _to_int(x.get("requis")) or min(num, base), "free": bool(x.get("gratuit")) or num in free,
+                       "line": ("free" if src in ("libres", "primesLibres") else "pro") if two else "",
+                       "endless": bool(x.get("sansFin")), "received": max(0, _to_int(x.get("recus"))), "kind": genre, "title": str(x.get("titre") or "")[:120], "text": str(x.get("texte") or "")[:400],
                        "n": _to_int(x.get("n"), 1), "key": str(x.get("cle") or "")[:40], "xp": _to_int(x.get("xp")), "rarity": str(x.get("rarete") or "C")[:12],
                        "card": card, "bonus": bool(x.get("bonus")), "badge": bool(x.get("insigne"))})
+    levels.sort(key=lambda x: (x["required"], x["endless"]))
     act = r.get("actif") if isinstance(r.get("actif"), dict) else {}
     cards = r.get("cartes") if isinstance(r.get("cartes"), dict) else {}
     return {
-        "season": {"key": str(s.get("cle") or "")[:20], "name": str(s.get("nom") or "")[:80], "levels": _to_int(s.get("niveaux"), 50), "open": bool(s.get("ouverte")),
-                   "future": bool(s.get("avenir")), "left": _to_int(s.get("reste")), "in": _to_int(s.get("dans")), "free": ints(s.get("gratuits"))},
+        "season": {"key": str(s.get("cle") or "")[:20], "name": str(s.get("nom") or "")[:80], "levels": base, "open": bool(s.get("ouverte")),
+                   "future": bool(s.get("avenir")), "left": _to_int(s.get("reste")), "in": _to_int(s.get("dans")), "free": free},
         "me": {"level": _to_int(m.get("niveau")), "xp": _to_int(m.get("xp")), "xp_level": _to_int(m.get("xpNiveau")), "xp_next": _to_int(m.get("xpSuivant")),
                "subscriber": bool(m.get("abonne")), "taken": ints(m.get("pris")), "active_minutes": _to_int(m.get("actifMinutes"))},
         "levels": levels,

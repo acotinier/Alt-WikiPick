@@ -57,6 +57,63 @@ def test_parse_season_whitelists_and_cleans():
     assert parse_season(None)["levels"] == []
 
 
+def two_lines(level=12, subscriber=False, received=0):
+    """Forme p=4 : ligne gratuite (numéros à part, des `null`), bonus et récompense sans fin."""
+    st = state(level=level, subscriber=subscriber, free=())
+    st["libres"] = [None, {"niveau": 105, "requis": 5, "gratuit": True, "genre": "roue", "titre": "Un tour", "ligne": "libre"}, None]
+    st["primes"] = [{"niveau": 51, "requis": 51, "genre": "epique", "titre": "Épiques", "prime": True},
+                    {"niveau": 61, "requis": 11, "genre": "paquets", "titre": "Sans fin", "n": 2, "sansFin": True, "recus": received}]
+    st["primesLibres"] = [None]
+    return st
+
+
+def test_parse_season_merges_both_lines_and_the_bonus_levels():
+    d = parse_season(two_lines())
+    by = {x["level"]: x for x in d["levels"]}
+    assert len(d["levels"]) == 53 and [x["required"] for x in d["levels"]] == sorted(x["required"] for x in d["levels"])
+    assert (by[105]["line"], by[105]["free"], by[105]["required"], by[105]["kind"]) == ("free", True, 5, "roue")
+    assert (by[5]["line"], by[5]["free"], by[51]["kind"], by[61]["endless"]) == ("pro", False, "epique", True)
+    assert parse_season(state())["levels"][0]["line"] == "", "une seule ligne : pas de libellé"
+
+
+def test_the_free_line_is_open_to_everyone_and_the_pro_line_is_not(tmp_path):
+    fake = Fake(two_lines())
+    s = service(tmp_path, fake)
+    assert s.season_take(105)["ok"] and fake.calls == [("take", 105)]
+    for lv in (5, 61):  # même niveau requis, ligne WIKI-PRO ; et la sans fin
+        r = s.season_take(lv)
+        assert r["ok"] is False and "réservée aux abonnés" in r["error"]
+    assert fake.calls == [("take", 105)]
+
+
+@pytest.mark.parametrize("received,ok", [(0, True), (1, True), (2, False), (9, False)])
+def test_the_endless_reward_counts_the_levels_passed(tmp_path, received, ok):
+    st = two_lines(subscriber=True, received=received)  # niveau 12, requis 11 : deux à prendre
+    st["moi"]["pris"] = [61]  # la sans fin ne se juge pas sur `pris`
+    fake = Fake(st)
+    assert service(tmp_path, fake).season_take(61)["ok"] is ok and bool(fake.calls) is ok
+
+
+def test_stored_pack_and_merged_card_names(tmp_path):
+    fake = Fake(two_lines())
+    fake.season_take = lambda lv: {"etat": fake.st, "titre": "T", "reserve": 1, "fusion": {"de": {"cid": "fr:A", "n": "Avant"}, "vers": {"cid": "fr:B", "n": "Après"}}}
+    r = service(tmp_path, fake).season_take(105)
+    assert r["ok"] and r["stored"] is True and r["merge"] == {"from": "Avant", "to": "Après"}
+
+
+def test_the_client_asks_for_version_4_and_explains_an_outdated_one(tmp_path, monkeypatch):
+    from wikipick.client import ApiError, WikiPickClient
+    c, asked = WikiPickClient(tmp_path / "s.json"), []
+
+    def refuse(path):
+        asked.append(path)
+        raise ApiError("Le site a été mis à jour : recharge la page pour ouvrir le Season Pass.")
+    monkeypatch.setattr(c, "_get_json", refuse)
+    with pytest.raises(ApiError, match="Alt-WikiPick doit être mis à jour"):
+        c.season()
+    assert asked == ["/api/saison?p=4"]
+
+
 def test_card_sheet_population():
     assert parse_card_sheet({"population": {"exemplaires": 12, "joueurs": 7, "chromatiques": 1}})["population"] == {"copies": 12, "players": 7, "shiny": 1}
     assert parse_card_sheet({"population": {"exemplaires": 0}})["population"] == {"copies": 0, "players": 0, "shiny": 0}
@@ -163,7 +220,7 @@ def test_activity_signal_failure_is_not_retried_for_a_minute_and_expiry_is_repor
 
 def test_news_lists_versions_newest_first():
     n = news()
-    assert n["site_url"].startswith("https://wiki-pick.com/") and n["versions"][0]["version"] == "0.6.1"
+    assert n["site_url"].startswith("https://wiki-pick.com/") and n["versions"][0]["version"] == "0.6.2"
     assert all(i["kind"] in ("new", "better", "fix") for v in n["versions"] for i in v["items"])
 
 

@@ -205,7 +205,13 @@ class WikiPickClient:
 
     # ---- Season Pass (lu dans saison.js) ----
     def season(self):
-        return self._get_json("/api/saison?p=3")
+        # `p` = version de l'écran, exigée par le jeu (4 dans saison.js au 07/12/2026) : périmée, il refuse « Le site a été mis à jour ».
+        try:
+            return self._get_json("/api/saison?p=4")
+        except ApiError as e:
+            if "mis à jour" not in str(e):
+                raise
+            raise ApiError("Le jeu a changé son Season Pass : Alt-WikiPick doit être mis à jour.") from e
 
     def season_active(self):
         """Le signal d'activité du site (XP au temps passé). Réservé aux gestes réels du joueur : voir Service.season_active."""

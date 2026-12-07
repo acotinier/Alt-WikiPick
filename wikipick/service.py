@@ -809,16 +809,18 @@ class Service(Extras):
         """Récupère la récompense d'UN niveau, sur clic. Refusé ici (sans rien envoyer) si le niveau n'est pas atteint, déjà pris, ou réservé
         aux abonnés WIKI-PRO alors que le joueur ne l'est pas : on ne contourne jamais une réserve payante."""
         def run():
-            lv = _num(level, "Niveau", 1, 100)
+            lv = _num(level, "Niveau", 1, 10**6)  # identifiant de la récompense : la ligne gratuite a ses propres numéros
             st = parse_season(self._client.season())
             item = next((x for x in st["levels"] if x["level"] == lv), None)
             if item is None:
                 raise ApiError("Niveau inconnu.")
-            if lv in st["me"]["taken"]:
+            if not item["endless"] and lv in st["me"]["taken"]:
                 raise ApiError("Cette récompense est déjà récupérée.")
-            if min(lv, st["season"]["levels"]) > st["me"]["level"]:
+            # sans fin : un de plus à chaque niveau passé, jamais dans `pris`
+            reached = st["me"]["level"] - item["required"] + 1 - item["received"] > 0 if item["endless"] else item["required"] <= st["me"]["level"]
+            if not reached:
                 raise ApiError("Ce niveau n'est pas encore atteint.")
-            if lv not in st["season"]["free"] and not st["me"]["subscriber"]:
+            if not item["free"] and not st["me"]["subscriber"]:
                 raise ApiError("Cette récompense est réservée aux abonnés WIKI-PRO.")
             if item["kind"] == "carte" and not item["card"]:
                 raise ApiError("La carte de ce niveau n'est pas encore disponible.")
@@ -829,8 +831,10 @@ class Service(Extras):
                 self._seen_genre = "or"
                 self._record_pack(cards)
             fu = r.get("fusion") if isinstance(r.get("fusion"), dict) else None
+            name = lambda c: str(c.get("n") or "")[:120] if isinstance(c, dict) else ""  # noqa: E731 : `de` et `vers` sont des cartes
             return {"ok": True, "title": str(r.get("titre") or item["title"])[:120], "kind": item["kind"], "cards": cards, "mythic": r.get("genre") == "mythique",
-                    "merge": {"from": str(fu.get("de") or "")[:120], "to": str(fu.get("vers") or "")[:120]} if fu else None, "badge": bool(r.get("insigne")),
+                    "merge": {"from": name(fu.get("de")), "to": name(fu.get("vers"))} if fu else None, "badge": bool(r.get("insigne")),
+                    "stored": bool(r.get("reserve")),  # paquet mis de côté, à ouvrir depuis les paquets
                     "state": parse_season(r.get("etat")), "me": safe_me(r["me"], None) if isinstance(r.get("me"), dict) else None}
         return self._write(f"Season Pass : récompense du niveau {str(level)[:4]}", run)
 
