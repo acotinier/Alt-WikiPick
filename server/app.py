@@ -27,7 +27,7 @@ from wikipick.parse import parse_pack_challenge
 
 from . import config
 from .accounts import AccountStore
-from .rpc import ALLOWED, WRITES
+from .rpc import ALLOWED, POLLS, POLLS_PER_MINUTE, WRITES
 from .runtime import Hub
 from .security import SECURITY_HEADERS, RateLimiter, Vault, load_key
 
@@ -227,7 +227,8 @@ def create_app(settings=None, client_factory=None):
     def rpc(method: str, call: Call, rt=Depends(current)):
         if method not in ALLOWED:
             raise HTTPException(404, "Méthode inconnue.")
-        if not limiter.allow(f"rpc:{rt.uid}", st.rpc_per_minute, 60):
+        bucket, limit = ("poll", POLLS_PER_MINUTE) if method in POLLS else ("rpc", st.rpc_per_minute)
+        if not limiter.allow(f"{bucket}:{rt.uid}", limit, 60):
             raise HTTPException(429, "Trop de requêtes : ralentis un peu.")
         fn = getattr(rt.service, method)
         try:

@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   // La charpente : une seule barre (les six pages, le portefeuille, la cloche, le compte), puis la page en cours, chargée à la demande.
   // Sur téléphone les six pages passent en bas de l'écran.
   import { SECTIONS, go, route, startRouter } from './lib/router.svelte.js';
@@ -59,7 +60,9 @@
     if (app.phase === 'app' && left === 0 && !full && Date.now() - Math.max(app.meAt, lastPoll) > 5000) { lastPoll = Date.now(); refreshMe(); }
   });
 
-  $effect(() => { if (app.phase === 'app') { loadSeason(); watchActivity(); resumePacks(); resumeFusion(); } });
+  // Une fois à l'arrivée, et rien d'autre : sans `untrack`, l'effet dépend aussi de ce que ces fonctions lisent (season.loading…)
+  // et un Season Pass en échec était relu sans fin.
+  $effect(() => { if (app.phase === 'app') untrack(() => { loadSeason(); watchActivity(); resumePacks(); resumeFusion(); }); });
   const RING = 2 * Math.PI * 17;
   const prog = $derived(levelProgress(season.d));
   const lvl = $derived((season.d && season.d.me.level) || (app.me && app.me.niveau) || 0);

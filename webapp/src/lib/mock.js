@@ -353,6 +353,8 @@ export async function rpc(method, args) {
   (window.__calls ||= []).push([method, ...args]); // pour les tests d'interface : ce que l'écran a demandé
   await wait(40 + Math.random() * 60);
   if (!S.logged) return { ok: false, expired: true, error: 'Session expirée, reconnecte-toi.' };
+  // les tests peuvent mettre des appels en panne : window.__fail = '*' ou ['season_get', …]
+  if (window.__fail && (window.__fail === '*' || window.__fail.includes(method))) return { ok: false, error: '(démo) en panne' };
   const fn = H[method];
   return fn ? JSON.parse(JSON.stringify(fn(...args))) : { ok: false, error: `(démo) ${method} n'est pas simulé.` };
 }

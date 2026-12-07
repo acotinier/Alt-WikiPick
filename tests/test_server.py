@@ -184,6 +184,8 @@ def test_rpc_is_rate_limited_per_player(tmp_path):
     log_in(c)
     codes = [rpc(c, "friends_list").status_code for _ in range(12)]
     assert codes[:10] == [200] * 10 and codes[10:] == [429, 429]
+    assert [rpc(c, "packs_job", 0).status_code for _ in range(20)] == [200] * 20, "le suivi d'un lot est compté à part"
+    assert rpc(c, "fusion_job").status_code == 200
 
 
 def test_players_do_not_share_data(tmp_path):

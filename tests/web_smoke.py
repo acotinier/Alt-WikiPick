@@ -86,6 +86,13 @@ with sync_playwright() as p:
         pg.goto(URL)
         return pg, errs
 
+    # ---- un appel en échec n'est jamais relancé en boucle (le Season Pass en panne l'était : « trop de requêtes »)
+    pg, errs = page(extra="window.__fail = ['season_get', 'packs_job', 'fusion_job'];")
+    pg.wait_for_selector(".top"); pg.wait_for_timeout(2500)
+    for name in ("season_get", "packs_job", "fusion_job"):
+        assert len(calls(pg, name)) == 1, (name, len(calls(pg, name)))
+    pg.context.close()
+
     # ---- connexion : identifiants via le serveur, puis la question du site, clic du joueur
     pg, errs = page(logged=False)
     pg.wait_for_selector("input[autocomplete=username]")

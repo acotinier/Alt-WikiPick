@@ -22,6 +22,11 @@ album_order album_fill album_clear_page
 """.split())
 
 # Les méthodes qui modifient quelque chose : leur réponse est rejouée (jamais l'action) quand la même clé revient.
+# Le suivi d'un lot : l'écran le demande plusieurs fois par seconde et rien ne part vers le jeu. Compté à part, il ne mange pas
+# le quota des autres appels (et un lot ne s'arrête pas parce qu'on a regardé une autre page).
+POLLS = frozenset(("packs_job", "fusion_job"))
+POLLS_PER_MINUTE = 900
+
 WRITES = frozenset("""
 open_pack open_gold_pack open_packs packs_start pack_seen prefs_set watch_set read_notifications
 bid auction_create auction_cancel auction_price trade_action trade_send recycle cards_lock cards_tag

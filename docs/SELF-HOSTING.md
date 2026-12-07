@@ -42,7 +42,7 @@ ALTWP_SECRET="une longue phrase" ALTWP_COOKIE_SECURE=0 python -m server    # htt
 | `ALTWP_MAX_USERS` | `20` | Nombre maximum de comptes wiki-pick sur l'instance (`0` = illimité). |
 | `ALTWP_ALLOWED_USERS` | *(tous)* | Liste de pseudos autorisés, séparés par des virgules : une instance privée pour toi et tes amis. |
 | `ALTWP_SESSION_DAYS` | `30` | Durée d'une session de l'appli (glissante). |
-| `ALTWP_RPC_PER_MINUTE` | `240` | Appels autorisés par minute et par joueur. |
+| `ALTWP_RPC_PER_MINUTE` | `240` | Appels autorisés par minute et par joueur (le suivi d'un lot de paquets ou de fusions est compté à part). |
 | `ALTWP_USER_AGENT` | *(Alt-WikiPick-Web)* | Identifiant envoyé à wiki-pick.com. |
 | `ALTWP_DATA` | `data` (`/data` en Docker) | Dossier des données. |
 | `ALTWP_HOST` / `ALTWP_PORT` | `0.0.0.0` / `8000` | Adresse d'écoute. |

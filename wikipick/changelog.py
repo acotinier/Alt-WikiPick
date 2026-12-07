@@ -7,6 +7,10 @@ SITE_NEWS_URL = "https://wiki-pick.com/nouveautes"
 
 # kind : new (nouveau) | better (amélioré) | fix (corrigé)
 CHANGELOG = [
+    {"version": "0.6.1", "date": "2026-12-07", "title": "Fini les « Trop de requêtes »", "items": [
+        ("fix", "Web : quand le Season Pass ne répondait pas, il était redemandé en boucle et bloquait tout le reste avec « Trop de requêtes »."),
+        ("fix", "Web : le suivi d'un lot de paquets ne compte plus dans le quota d'appels."),
+    ]},
     {"version": "0.6.0", "date": "2026-12-07", "title": "Version web entièrement refaite", "items": [
         ("better", "Web : nouveau design en six pages sans sous-onglets. Sur ordinateur, tout est sur le même écran et seules les listes défilent."),
         ("new", "Web : le paquet d'un côté, les cartes de l'autre ; chaque paquet s'affiche dès que le site répond, et un lot peut dépasser 20 paquets (seconde confirmation)."),
