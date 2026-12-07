@@ -1,8 +1,14 @@
 <script>
-  // La collection : recherche, raretés, tri, doublons. Défilement virtuel : seules les cartes visibles existent dans la page.
+  // La collection sur une page : les filtres à gauche, les cartes au centre (seule cette liste défile, en défilement virtuel),
+  // l'atelier de fusion à droite. Sur un écran moins large, l'atelier et les filtres passent dans une fenêtre.
+  import { MediaQuery } from 'svelte/reactivity';
   import { call } from '../lib/api.js';
   import { debounce, fmt, plural, rarityRank, color, EXCLUSIVE } from '../lib/format.js';
   import { app, coll, collectionChanged, hidden, openCard, run, setHidden, setLocks, setTagMany, toast, ui } from '../lib/store.svelte.js';
+  import { fz } from '../lib/fusion.svelte.js';
+  import Albums from '../parts/Albums.svelte';
+  import Fusion from '../parts/Fusion.svelte';
+  import Wishlist from '../parts/Wishlist.svelte';
   import Card from '../ui/Card.svelte';
   import ConfirmButton from '../ui/ConfirmButton.svelte';
   import Empty from '../ui/Empty.svelte';
@@ -10,15 +16,17 @@
   import Sheet from '../ui/Sheet.svelte';
   import VirtualGrid from '../ui/VirtualGrid.svelte';
 
+  const side = new MediaQuery('min-width: 1000px'), third = new MediaQuery('min-width: 1280px');
   let q = $state(''), typed = $state(''), sort = $state('rarity'), tag = $state(''), dups = $state(false), rars = $state([]), filters = $state(false), showHidden = $state(false), hideExcl = $state(false);
-  let selecting = $state(false), sel = $state(new Set()), tagSheet = $state(false);
+  let selecting = $state(false), sel = $state(new Set()), tagSheet = $state(false), workshop = $state(false), wishes = $state(false), albumIds = $state.raw(null);
   const setQ = debounce((v) => (q = v.trim().toLowerCase()), 160);
 
   call('prefs_get').then((r) => { if (r && r.ok) { if (['rarity', 'reads', 'name', 'copies', 'recent'].includes(r.prefs.collection_sort)) sort = r.prefs.collection_sort; hideExcl = r.prefs.hide_exclusive === true; } });
   const setHideExcl = (v) => { hideExcl = v; call('prefs_set', 'hide_exclusive', v); };
   const changeSort = (v) => { sort = v; call('prefs_set', 'collection_sort', v); };
 
-  const present = $derived([...new Set(coll.cards.map((c) => c.rarity))].sort((a, b) => rarityRank(a) - rarityRank(b)));
+  const perRarity = $derived.by(() => { const m = {}; for (const c of coll.cards) m[c.rarity] = (m[c.rarity] || 0) + 1; return m; });
+  const present = $derived(Object.keys(perRarity).sort((a, b) => rarityRank(a) - rarityRank(b)));
   // date d'obtention : le dernier exemplaire reçu (les identifiants d'exemplaires croissent avec le temps, quelle que soit la source :
   // paquet, échange, achat, fusion, récompense). Calculé une fois par carte.
   const lastId = (() => { const m = new WeakMap(); return (c) => { let v = m.get(c); if (v === undefined) { v = 0; for (const i of c.ids || []) if (i > v) v = i; m.set(c, v); } return v; }; })();
@@ -53,6 +61,8 @@
       () => { toast(done.length ? `${plural(done.length, on ? 'exemplaire verrouillé' : 'exemplaire déverrouillé', on ? 'exemplaires verrouillés' : 'exemplaires déverrouillés')}.` : 'Rien à changer : les cartes exclusives n’ont pas de cadenas.', done.length ? 'good' : 'error'); });
     if (done.length) { setLocks(done, on); collectionChanged(); }
   }
+  // un exemplaire de chaque carte choisie (le jeu en accepte 200 d'un coup)
+  const toAlbum = () => { const ids = chosen.map((c) => c.ids?.[0]).filter(Boolean); if (ids.length > 200) return toast('200 cartes au plus à la fois pour un album.', 'error'); albumIds = ids; };
   const portent = (tid) => chosen.filter((c) => (c.tags || []).includes(tid)).length;
   async function tagAll(t) {
     const pose = portent(t.id) !== chosen.length, cids = [...sel], done = [];
@@ -67,44 +77,100 @@
   }
 </script>
 
-<div class="bar">
+{#snippet search()}
   <label class="search"><Icon name="search" /><input type="search" placeholder="Rechercher une carte" autocomplete="off" bind:value={typed} oninput={() => setQ(typed)} /></label>
-  <button class="btn selb" class:on={selecting} onclick={() => (selecting ? endSel() : (selecting = true))} aria-label={selecting ? 'Terminer la sélection' : 'Sélectionner des cartes'} aria-pressed={selecting}><Icon name="check" /></button>
-  <button class="btn filt" onclick={() => (filters = true)} aria-label="Filtres et tri"><Icon name="list" />{#if active}<i class="badge">{active}</i>{/if}</button>
-</div>
+{/snippet}
 
-<div class="chips" role="group" aria-label="Raretés">
-  {#each present as r}
-    <button class="chip" class:on={rars.includes(r)} style:--c={color(r)} onclick={() => toggle(r)}>{app.names[r] || r}</button>
-  {/each}
-</div>
-
-<p class="count muted">{coll.loaded ? `${fmt(list.length)} carte${list.length > 1 ? 's' : ''}` : 'Chargement…'}{#if coll.loading && coll.loaded}<Icon name="refresh" />{/if}</p>
-
-{#if !coll.loaded}
-  <div class="grid">{#each Array(12) as _}<div class="skeleton sk"></div>{/each}</div>
-{:else if !list.length}
-  <div class="grid"><Empty title="Aucune carte" text={coll.cards.length ? 'Aucune carte ne correspond à ces filtres.' : 'Ouvre quelques paquets pour commencer ta collection.'} /></div>
-{:else}
-  <VirtualGrid items={list} key={(c) => c.cid + (c.shiny ? '*' : '')} resetKey={`${q}|${sort}|${tag}|${dups}|${showHidden}|${hideExcl}|${rars.join()}`}>
-    {#snippet item(c)}<Card card={c} picked={selecting && sel.has(c.cid)} onclick={() => (selecting ? pick(c) : openCard(c))} />{/snippet}
-  </VirtualGrid>
-{/if}
-{#if selecting}<div class="pad"></div>{/if}
-
-{#if selecting}
-  <div class="selbar" role="toolbar" aria-label="Sélection de cartes">
-    <div class="sinfo"><b class="num">{fmt(sel.size)}</b> {sel.size > 1 ? 'cartes sélectionnées' : 'carte sélectionnée'}<small>{sel.size ? `${plural(freeIds.length, 'exemplaire libre', 'exemplaires libres')} · ${plural(lockedIds.length, 'verrouillé', 'verrouillés')}` : 'Touche des cartes pour les choisir'}</small></div>
-    <div class="spick"><button onclick={selectList}>Toute la liste ({fmt(list.length)})</button><button onclick={selectDups}>Les doublons</button><button disabled={!sel.size} onclick={() => (sel = new Set())}>Aucune</button></div>
-    <div class="sacts">
-      <button class="btn small" disabled={!sel.size} onclick={() => (tagSheet = true)}>Étiqueter</button>
-      <ConfirmButton small label="Verrouiller" confirm="Confirmer" disabled={!sel.size} onconfirm={() => lockAll(true)} />
-      <ConfirmButton small label="Déverrouiller" confirm="Confirmer" disabled={!sel.size} onconfirm={() => lockAll(false)} />
-      <button class="btn small" disabled={!sel.size} onclick={() => hideSel(!showHidden)}>{showHidden ? 'Réafficher' : 'Masquer'}</button>
-      <button class="btn small primary" onclick={endSel}>Terminer</button>
-    </div>
+{#snippet rarities()}
+  <div class="chips rar" role="group" aria-label="Raretés">
+    {#each present as r}<button class="chip" class:on={rars.includes(r)} style:--c={color(r)} onclick={() => toggle(r)}>{app.names[r] || r}<small class="num">{fmt(perRarity[r])}</small></button>{/each}
   </div>
-{/if}
+{/snippet}
+
+{#snippet options()}
+  <label class="opt">Trier par
+    <select class="sort" value={sort} onchange={(e) => changeSort(e.target.value)}>
+      <option value="rarity">Rareté</option><option value="recent">Date d'obtention</option><option value="reads">Lectures</option><option value="name">Nom</option><option value="copies">Exemplaires</option>
+    </select>
+  </label>
+  <label class="opt">Étiquette
+    <select bind:value={tag}><option value="">Toutes</option>{#each coll.tags as t}<option value={String(t.id)}>{t.name}</option>{/each}</select>
+  </label>
+  <label class="check"><input type="checkbox" class="dups" bind:checked={dups} />Doublons seulement</label>
+  <label class="check"><input type="checkbox" checked={hideExcl} onchange={(e) => setHideExcl(e.target.checked)} />Masquer les cartes exclusives</label>
+  <label class="check"><input type="checkbox" bind:checked={showHidden} />Seulement les cartes masquées ({hidden.list.length})</label>
+{/snippet}
+
+{#snippet tools()}
+  <button class="btn block wishb" onclick={() => { filters = false; wishes = true; }}><Icon name="star" />Mes souhaits</button>
+  <button class="btn block tagsb" onclick={() => { filters = false; ui.tags = true; }}>Gérer mes étiquettes</button>
+  <button class="btn block trashb" onclick={() => { filters = false; ui.menu = 'trash'; }}><Icon name="trash" />Corbeille</button>
+{/snippet}
+
+<div class="board coll" class:selecting>
+  {#if side.current}
+    <aside class="panel">
+      <div class="pb stack filters">
+        {@render search()}
+        {@render rarities()}
+        {@render options()}
+        {@render tools()}
+      </div>
+    </aside>
+  {/if}
+
+  <section class="panel main">
+    {#if !side.current}
+      <div class="mhead">
+        <div class="bar">{@render search()}<button class="btn filt" onclick={() => (filters = true)} aria-label="Filtres et tri"><Icon name="list" />{#if active}<i class="badge">{active}</i>{/if}</button></div>
+        {@render rarities()}
+      </div>
+    {/if}
+    <header class="ph">
+      <h2 class="total">{coll.loaded ? plural(list.length, 'carte') : 'Chargement…'}</h2>
+      {#if coll.loading && coll.loaded}<Icon name="refresh" />{/if}
+      <span class="sp"></span>
+      <button class="btn small selb" class:primary={selecting} onclick={() => (selecting ? endSel() : (selecting = true))} aria-pressed={selecting}><Icon name="check" />{selecting ? 'Terminer' : 'Sélectionner'}</button>
+      {#if !third.current}<button class="btn small fuseb" onclick={() => (workshop = true)}>Fusion{#if fz.job?.running}<i class="badge">en cours</i>{/if}</button>{/if}
+    </header>
+    <div class="pb">
+      {#if !coll.loaded}
+        <div class="grid">{#each Array(12) as _}<div class="skeleton sk"></div>{/each}</div>
+      {:else if !list.length}
+        <Empty title="Aucune carte" text={coll.cards.length ? 'Aucune carte ne correspond à ces filtres.' : 'Ouvre quelques paquets pour commencer ta collection.'} />
+      {:else}
+        <VirtualGrid items={list} key={(c) => c.cid + (c.shiny ? '*' : '')} resetKey={`${q}|${sort}|${tag}|${dups}|${showHidden}|${hideExcl}|${rars.join()}`}>
+          {#snippet item(c)}<Card card={c} picked={selecting && sel.has(c.cid)} onclick={() => (selecting ? pick(c) : openCard(c))} />{/snippet}
+        </VirtualGrid>
+      {/if}
+    </div>
+    {#if selecting}
+      <div class="pf selbar" role="toolbar" aria-label="Sélection de cartes">
+        <div class="sinfo"><b class="num">{fmt(sel.size)}</b> {sel.size > 1 ? 'cartes sélectionnées' : 'carte sélectionnée'}<small>{sel.size ? `${plural(freeIds.length, 'exemplaire libre', 'exemplaires libres')}, ${plural(lockedIds.length, 'verrouillé', 'verrouillés')}` : 'Touche des cartes pour les choisir'}</small></div>
+        <div class="spick"><button class="link" onclick={selectList}>Toute la liste ({fmt(list.length)})</button><button class="link" onclick={selectDups}>Les doublons</button><button class="link" disabled={!sel.size} onclick={() => (sel = new Set())}>Aucune</button></div>
+        <div class="row">
+          <button class="btn small" disabled={!sel.size} onclick={() => (tagSheet = true)}>Étiqueter</button>
+          <button class="btn small toalbum" disabled={!sel.size} onclick={toAlbum}>Dans un album</button>
+          <ConfirmButton small label="Verrouiller" confirm="Confirmer" disabled={!sel.size} onconfirm={() => lockAll(true)} />
+          <ConfirmButton small label="Déverrouiller" confirm="Confirmer" disabled={!sel.size} onconfirm={() => lockAll(false)} />
+          <button class="btn small" disabled={!sel.size} onclick={() => hideSel(!showHidden)}>{showHidden ? 'Réafficher' : 'Masquer'}</button>
+        </div>
+      </div>
+    {/if}
+  </section>
+
+  {#if third.current}<section class="panel fusion"><Fusion /></section>{/if}
+</div>
+
+<Sheet open={workshop && !third.current} onclose={() => (workshop = false)} title="Atelier">
+  <div class="panel fusion"><Fusion /></div>
+</Sheet>
+
+<Sheet open={wishes} onclose={() => (wishes = false)} title="Mes souhaits" wide><Wishlist /></Sheet>
+
+<Sheet open={!!albumIds} onclose={() => (albumIds = null)} title="Coller dans un album">
+  <Albums ids={albumIds} onfilled={() => { albumIds = null; sel = new Set(); }} />
+</Sheet>
 
 <Sheet open={tagSheet} onclose={() => (tagSheet = false)} title={`Étiqueter ${plural(sel.size, 'carte')}`}>
   {#if coll.tags.length}
@@ -116,55 +182,41 @@
   <button class="btn block" style="margin-top:14px" onclick={() => { tagSheet = false; ui.tags = true; }}>Gérer mes étiquettes</button>
 </Sheet>
 
-<Sheet open={filters} onclose={() => (filters = false)} title="Filtres et tri">
+<Sheet open={filters && !side.current} onclose={() => (filters = false)} title="Filtres et tri">
   <div class="form">
-    <label>Trier par
-      <select value={sort} onchange={(e) => changeSort(e.target.value)}>
-        <option value="rarity">Rareté</option><option value="recent">Date d'obtention</option><option value="reads">Lectures</option><option value="name">Nom</option><option value="copies">Exemplaires</option>
-      </select>
-    </label>
-    <label>Tag
-      <select bind:value={tag}><option value="">Tous les tags</option>{#each coll.tags as t}<option value={String(t.id)}>{t.name}</option>{/each}</select>
-    </label>
-    <label class="check"><input type="checkbox" bind:checked={dups} />Doublons seulement</label>
-    <label class="check"><input type="checkbox" checked={hideExcl} onchange={(e) => setHideExcl(e.target.checked)} />Masquer les cartes exclusives</label>
-    <label class="check"><input type="checkbox" bind:checked={showHidden} />Seulement les cartes masquées ({hidden.list.length})</label>
-    <button class="btn block" onclick={() => { filters = false; ui.tags = true; }}>Gérer mes étiquettes</button>
+    {@render options()}
+    {@render tools()}
     <button class="btn primary block" onclick={() => (filters = false)}>Voir {plural(list.length, 'carte')}</button>
   </div>
 </Sheet>
 
 <style>
-  .bar { display: flex; gap: 10px; }
-  .selb { width: 44px; padding: 0; }
-  .selb.on { color: var(--on-ivory); background: linear-gradient(180deg, #f6e2b0, var(--ivory-2)); border-color: transparent; }
-  .pad { height: 190px; }
-  .selbar { position: fixed; z-index: 25; left: 10px; right: 10px; bottom: calc(var(--nav) + var(--sab) + 2px); display: grid; gap: 10px; padding: 12px 14px; background: var(--glass); backdrop-filter: blur(20px) saturate(1.5);
-    border: 1px solid var(--line-3); border-radius: 18px; box-shadow: 0 20px 44px -16px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(228, 197, 133, .14); animation: pop .3s var(--spring); }
-  .sinfo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .sinfo b { font: 600 22px var(--serif); color: var(--ivory); } .sinfo small { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
-  .spick { display: flex; gap: 14px; flex-wrap: wrap; } .spick button { padding: 0; background: none; border: 0; color: var(--ivory); font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .spick button:disabled { opacity: .4; cursor: default; }
-  .sacts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .filters { align-content: start; }
+  .opt { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+  .form { display: grid; gap: 12px; }
+  .rar small { margin-left: auto; }
+  .mhead { display: grid; gap: 8px; padding: 10px 10px 0; }
+  .bar { display: flex; gap: 8px; } .bar :global(.search) { flex: 1; }
+  .filt { position: relative; width: 40px; padding: 0; }
+  .filt .badge { position: absolute; top: -6px; right: -6px; }
+  .total { font-size: 17px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .sk { aspect-ratio: 5 / 7; border-radius: 13px; }
+  .selbar { display: grid; gap: 8px; background: var(--ink-1); }
+  .sinfo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .sinfo b { font: 600 20px var(--serif); color: var(--ivory); } .sinfo small { color: var(--muted); font-size: 12.5px; }
+  .spick { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; } .spick button:disabled { opacity: .4; cursor: default; }
   .tgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .tg { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; color: var(--text); font: 500 14px var(--sans); cursor: pointer; background: color-mix(in srgb, var(--t) 22%, transparent); border: 1px solid color-mix(in srgb, var(--t) 60%, transparent); border-radius: 99px; }
   .tg.all { background: var(--t); color: #0b0b0b; } .tg small { opacity: .8; font-size: 12px; }
-  @media (min-width: 980px) { .selbar { left: calc(var(--rail) + 24px); right: 24px; bottom: 20px; grid-template-columns: auto 1fr auto; align-items: center; } .sinfo small { flex-basis: auto; } }
-  .search { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; color: var(--faint); background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 12px; }
-  .search:focus-within { color: var(--text); border-color: rgba(228, 197, 133, .5); box-shadow: 0 0 0 3px rgba(228, 197, 133, .1); }
-  .search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; color: var(--text); font: 16px var(--sans); }
-  .filt { position: relative; width: 44px; padding: 0; }
-  .filt .badge { position: absolute; top: -6px; right: -6px; font-style: normal; }
-  .chips { display: flex; gap: 8px; margin: 14px calc(var(--gut) * -1) 0; padding: 0 var(--gut) 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 13px 0 11px; color: var(--muted); font: 500 13.5px var(--sans); cursor: pointer; scroll-snap-align: start;
-    background: rgba(228, 197, 133, .03); border: 1px solid var(--line); border-radius: 99px; transition: all .18s var(--ease); }
-  .chip::before { content: ""; width: 8px; height: 8px; transform: rotate(45deg); border-radius: 2px; background: var(--c); box-shadow: 0 0 8px -1px var(--c); }
-  .chip.on { color: var(--text); background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 55%, transparent); }
-  .count { display: flex; align-items: center; gap: 8px; margin: 12px 2px 12px; font-size: 13px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
-  .sk { aspect-ratio: 5 / 7; border-radius: 13px; }
-  .form { display: grid; gap: 16px; padding-top: 6px; }
-  .form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
-  .check { display: flex !important; align-items: center; gap: 10px; color: var(--text) !important; font-size: 15px !important; }
-  .check input { width: 20px; height: 20px; accent-color: var(--ivory); }
-  @media (min-width: 700px) { .grid { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 22px 18px; } }
+
+  /* téléphone : la page défile, la barre de sélection reste au-dessus des onglets */
+  @media (max-width: 999px) {
+    .selecting .main { padding-bottom: 170px; }
+    .selbar { position: fixed; z-index: 25; left: 8px; right: 8px; bottom: calc(var(--nav) + var(--sab) + 6px); border: 1px solid var(--line-3); border-radius: var(--rad-l); box-shadow: var(--sh-3); }
+  }
+  @media (min-width: 1000px) {
+    .coll { grid-template-columns: 232px minmax(0, 1fr); }
+    .filters .rar { display: grid; } .filters .rar :global(.chip) { border-radius: var(--rad-s); }
+  }
+  @media (min-width: 1280px) { .coll { grid-template-columns: 232px minmax(0, 1fr) 316px; } }
 </style>

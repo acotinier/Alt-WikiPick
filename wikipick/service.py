@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .changelog import news as _news
 from .client import BASE, ApiError, SessionExpired
+from .events import Extras
 from .export import collection_csv
 from .live import LiveStream
 from .parse import (FUSION_RANKS, RARITY_NAMES, clean_link, compute_stats, expand_pack_card, parse_auction, parse_card_sheet, parse_chest, parse_collection,
@@ -29,8 +30,10 @@ FUSION_PAUSE = 0.2  # secondes entre deux fusions d'un lot
 FUSION_DEADMAN = 90  # un lot s'arrête si l'interface n'est pas venue voir où il en est depuis ce nombre de secondes
 FUSION_MAX_CARDS = 20000  # cartes consommées au plus par lot
 FUSION_MAX_CARDS = 20000  # cartes consommées au plus par lot
-PACKS_BATCH_MAX = 20  # paquets ouverts au plus d'un coup
+PACKS_BATCH_MAX = 20  # paquets au plus pour open_packs (rendu en une fois, sans bouton Arrêter)
+PACKS_LIVE_MAX = 1000  # lot suivi en direct : tout ce que le joueur a en réserve ; simple garde-fou technique
 PACK_PAUSE = 0.3  # secondes entre deux paquets d'un lot
+PACKS_DEADMAN = 20  # un lot suivi en direct s'arrête si l'interface ne vient plus voir
 HIDDEN_MAX = 5000  # cartes masquées au plus
 TAG_COLOR = re.compile(r"^#[0-9a-f]{6}$")
 AUCTION_DURATIONS = ("10m", "30m", "1h", "6h", "12h", "24h")  # celles du site
@@ -41,6 +44,32 @@ PREF_CHOICES = {
     "market_sort": ("fin", "rarete", "prixbas", "prix", "mises", "lectures", "nom"),
     "collection_sort": ("rarity", "reads", "name", "copies", "recent"),
 }
+
+
+# Les sortes de paquets du site (cards.js : PK_SP et les dorés spéciaux). `me.packs` compte la réserve, les paquets achetés
+# ou offerts ET les spéciaux : on dit toujours au site d'où ouvrir, pour ne jamais consommer un spécial sans le vouloir.
+PACK_SPECIALS = ("exceptionnel", "epique", "legende", "mythique", "chromatique", "chance", "gta")
+GOLD_SPECIALS = ("or_legende", "or_mythique", "or_chromatique")
+
+
+def pack_counts(me):
+    """-> (réserve, achetés ou offerts, {spécial: nombre}), calculés comme le fait le site."""
+    sp = me.get("speciaux") if isinstance(me.get("speciaux"), dict) else {}
+    special = {t: _to_int(sp.get(t)) for t in PACK_SPECIALS + GOLD_SPECIALS if _to_int(sp.get(t)) > 0}
+    packs = max(0, _to_int(me.get("packs")))
+    cap = me.get("packReserve") if me.get("packReserve") is not None else me.get("packMax")
+    reserve = packs if cap is None else max(0, min(packs, _to_int(cap)))
+    stock = max(0, packs - reserve - sum(n for t, n in special.items() if t in PACK_SPECIALS))
+    return reserve, stock, special
+
+
+def gold_source(me):
+    """La source d'un paquet doré ordinaire : celui du jour d'abord, sinon un doré offert ; None s'il n'y en a pas."""
+    day = _to_int(me.get("paquetJour")) if me.get("paquetJour") is not None else int(bool(me.get("proPack")))
+    if day > 0:
+        return "jour"
+    special = pack_counts(me)[2]
+    return "or" if _to_int(me.get("paquetOr")) - sum(special.get(t, 0) for t in GOLD_SPECIALS) > 0 else None
 
 
 def safe_me(me, info):
@@ -54,6 +83,8 @@ def safe_me(me, info):
             "unread", "unreadMsg", "trades", "friendReq", "proPack", "paquetOr", "proCards", "defi", "niveau")
     out = {k: me.get(k) for k in keys}
     out["avatar"] = avatar
+    if me.get("packs") is not None:
+        out["reserve"], out["stock"], out["speciaux"] = pack_counts(me)
     return out
 
 
@@ -100,7 +131,7 @@ def safe_info(info):
     return {"odds": nums(info.get("odds")), "bank": nums(info.get("bank")), "shinyOdds": num(info.get("shinyOdds")), "perPack": num(info.get("perPack"))}
 
 
-class Service:
+class Service(Extras):
     """Toute la logique du jeu pour UN joueur : lectures, écritures validées, fichiers locaux. Utilisée telle quelle par l'appli
     de bureau (`desktop/app.py`, qui y ajoute la fenêtre de connexion) et par le serveur web (un Service par joueur connecté).
 
@@ -111,6 +142,8 @@ class Service:
         self._dir = Path(data_dir)  # prefs, journaux et cache de CE joueur
         self._dir.mkdir(parents=True, exist_ok=True)
         self._pack_lock = threading.Lock()  # une seule ouverture à la fois
+        self._packs_live = None  # le lot de paquets suivi en direct (ou le dernier), voir packs_start()
+        self._packs_halt = threading.Event()
         self._write_lock = threading.Lock()  # une seule écriture à la fois : jamais deux clics simultanés
         self._act_after = 0.0  # signal d'activité du Season Pass : pas de nouvel envoi avant cet instant (time.monotonic)
         self._act_lock = threading.Lock()
@@ -141,6 +174,7 @@ class Service:
     def logout(self):
         self._live.stop()
         self._fusion_halt.set()
+        self._packs_halt.set()
         self._client.clear_session()
         try:  # la collection en cache appartient au compte qui se déconnecte
             self._cache_file.unlink()
@@ -223,16 +257,24 @@ class Service:
             return {"ok": True, "challenge": q}
         return self._guard(run)
 
-    def open_pack(self, defi_id=None, rep=None):
+    def open_pack(self, defi_id=None, rep=None, source=None):
         """Un clic = un paquet. Quand le site demande une vérification (`me.defi`), il faut la réponse que le joueur
-        vient de cliquer (defi_id, rep) ; sans elle, on renvoie `challenge: True` pour que l'interface pose la question."""
+        vient de cliquer (defi_id, rep) ; sans elle, on renvoie `challenge: True` pour que l'interface pose la question.
+        `source` : un paquet spécial choisi par le joueur ; sinon la réserve, puis les paquets achetés ou offerts."""
         if not self._pack_lock.acquire(blocking=False):
             return {"ok": False, "error": "Une ouverture est déjà en cours."}
 
         def run():
             _, me = self._state()
-            if (me.get("packs") or 0) < 1:
-                return {"ok": False, "error": "Plus de paquet en réserve : le prochain arrive bientôt."}
+            reserve, stock, special = pack_counts(me)
+            if source is None:
+                src = "reserve" if reserve else "stock" if stock else None
+                if not src:
+                    return {"ok": False, "error": "Plus de paquet en réserve : le prochain arrive bientôt."}
+            elif source in PACK_SPECIALS and special.get(source):
+                src = source
+            else:
+                return {"ok": False, "error": "Plus de paquet de ce genre à ouvrir."}
             proof = None
             if me.get("defi"):
                 if defi_id is None:
@@ -240,12 +282,12 @@ class Service:
                 if not (isinstance(defi_id, str) and 0 < len(defi_id) <= 64 and defi_id.replace("-", "").replace("_", "").isalnum()):
                     raise ApiError("Vérification invalide : recommence.")
                 proof = {"defi": defi_id, "rep": _num(rep, "Réponse", 0, 11)}
-            d = self._client.open_pack(proof) or {}
+            d = self._client.open_pack(proof, src) or {}
             self._seen_ts = ((d.get("me") or {}).get("revoirTs") or {}).get("normal")
             self._seen_genre = "normal"
             cards = [expand_pack_card(c) for c in d.get("cards") or [] if isinstance(c, dict)]
             self._record_pack(cards)
-            return {"ok": True, "cards": cards, "me": safe_me(d.get("me") or me, None)}
+            return {"ok": True, "cards": cards, "me": safe_me(d.get("me") or me, None), "ticket": bool(d.get("roueTicket"))}
         try:
             out = self._guard(run)
             self._log_action("Paquet ouvert", out)
@@ -253,50 +295,65 @@ class Service:
         finally:
             self._pack_lock.release()
 
+    # Plusieurs paquets : la préparation et la boucle sont communes au bureau (open_packs) et au web (packs_start).
+    def _pack_plan(self, count, defi_id, rep, cap):
+        """Vérifie tout AVANT d'ouvrir. -> (nombre, preuve, profil), ou un dict d'erreur à rendre tel quel."""
+        want = _num(count, "Nombre de paquets", 1, cap)
+        _, me = self._state()
+        have = sum(pack_counts(me)[:2])  # jamais les spéciaux
+        if have < 1:
+            return {"ok": False, "error": "Plus de paquet en réserve : le prochain arrive bientôt."}
+        proof = None
+        if me.get("defi"):
+            if defi_id is None:
+                return {"ok": False, "challenge": True, "error": "Le site demande une petite vérification avant d'ouvrir tes paquets."}
+            if not (isinstance(defi_id, str) and 0 < len(defi_id) <= 64 and defi_id.replace("-", "").replace("_", "").isalnum()):
+                raise ApiError("Vérification invalide : recommence.")
+            proof = {"defi": defi_id, "rep": _num(rep, "Réponse", 0, 11)}
+        return min(want, have), proof, me
+
+    def _pack_loop(self, want, proof, me, deliver, halt):
+        """Ouvre jusqu'à `want` paquets, un à un, et remet chacun à `deliver(cartes, profil, tour_offert)` dès sa réponse.
+        S'arrête au premier souci, sans jamais réessayer. -> (raison, erreur, dernier profil)."""
+        opened, last_me = 0, me
+        for i in range(want):
+            source = "reserve" if pack_counts(last_me)[0] else "stock"
+            try:
+                d = self._client.open_pack(proof if i == 0 else None, source) or {}
+            except (ApiError, SessionExpired) as e:
+                if not opened:
+                    raise
+                return "error", str(e), last_me
+            self._seen_ts = ((d.get("me") or {}).get("revoirTs") or {}).get("normal")
+            self._seen_genre = "normal"
+            cards = [expand_pack_card(c) for c in d.get("cards") or [] if isinstance(c, dict)]
+            self._record_pack(cards)
+            opened += 1
+            last_me = d.get("me") or last_me
+            deliver(cards, last_me, bool(d.get("roueTicket")))
+            if i + 1 < want:
+                if last_me.get("defi"):
+                    return "challenge", None, last_me  # le site veut une vérification : c'est au joueur d'y répondre
+                if not sum(pack_counts(last_me)[:2]):
+                    return "empty", None, last_me
+                why = halt()
+                if why:
+                    return why, None, last_me
+        return None, None, last_me
+
     def open_packs(self, count, defi_id=None, rep=None):
-        """Plusieurs paquets d'affilée, nombre choisi par le joueur (PACKS_BATCH_MAX au plus). S'arrête au premier souci : plus de paquet,
-        erreur (les paquets déjà ouverts sont rendus quand même), ou vérification du site (`stopped: "challenge"`) : on ne répond jamais à
-        sa place, l'interface pose la question au joueur."""
+        """Plusieurs paquets d'affilée, nombre choisi par le joueur (PACKS_BATCH_MAX au plus), rendus en une fois. S'arrête au premier
+        souci : plus de paquet, erreur (les paquets déjà ouverts sont rendus quand même), ou vérification du site (`stopped: "challenge"`)."""
         if not self._pack_lock.acquire(blocking=False):
             return {"ok": False, "error": "Une ouverture est déjà en cours."}
 
         def run():
-            want = _num(count, "Nombre de paquets", 1, PACKS_BATCH_MAX)
-            _, me = self._state()
-            have = _to_int(me.get("packs"))
-            if have < 1:
-                return {"ok": False, "error": "Plus de paquet en réserve : le prochain arrive bientôt."}
-            want = min(want, have)
-            proof = None
-            if me.get("defi"):
-                if defi_id is None:
-                    return {"ok": False, "challenge": True, "error": "Le site demande une petite vérification avant d'ouvrir tes paquets."}
-                if not (isinstance(defi_id, str) and 0 < len(defi_id) <= 64 and defi_id.replace("-", "").replace("_", "").isalnum()):
-                    raise ApiError("Vérification invalide : recommence.")
-                proof = {"defi": defi_id, "rep": _num(rep, "Réponse", 0, 11)}
-            packs, stopped, error, last_me = [], None, None, me
-            for i in range(want):
-                try:
-                    d = self._client.open_pack(proof if i == 0 else None) or {}
-                except (ApiError, SessionExpired) as e:
-                    if not packs:
-                        raise
-                    stopped, error = "error", str(e)
-                    break
-                self._seen_ts = ((d.get("me") or {}).get("revoirTs") or {}).get("normal")
-                self._seen_genre = "normal"
-                cards = [expand_pack_card(c) for c in d.get("cards") or [] if isinstance(c, dict)]
-                self._record_pack(cards)
-                packs.append(cards)
-                last_me = d.get("me") or last_me
-                if i + 1 < want:
-                    if last_me.get("defi"):
-                        stopped = "challenge"  # le site veut une vérification : on s'arrête, c'est au joueur d'y répondre
-                        break
-                    if _to_int(last_me.get("packs")) < 1:
-                        stopped = "empty"
-                        break
-                    time.sleep(PACK_PAUSE)
+            plan = self._pack_plan(count, defi_id, rep, PACKS_BATCH_MAX)
+            if isinstance(plan, dict):
+                return plan
+            want, proof, me = plan
+            packs = []
+            stopped, error, last_me = self._pack_loop(want, proof, me, lambda cards, _me, _ticket: packs.append(cards), lambda: time.sleep(PACK_PAUSE))
             return {"ok": True, "packs": packs, "wanted": want, "stopped": stopped, "error": error, "me": safe_me(last_me, None)}
         try:
             out = self._guard(run)
@@ -305,8 +362,70 @@ class Service:
         finally:
             self._pack_lock.release()
 
-    def open_gold_pack(self):
-        """Paquet doré (offert, ou PRO du jour) : seulement quand le profil l'indique, comme le site. Un clic = un paquet."""
+    def packs_start(self, count, defi_id=None, rep=None):
+        """La même chose, mais suivie en direct (jusqu'à PACKS_LIVE_MAX) : chaque paquet est visible par packs_job() dès que le site a répondu.
+        Pendant le lot aucune autre ouverture n'est possible (un second clic est refusé) ; il s'arrête sur packs_stop()
+        ou si l'interface ne vient plus voir (PACKS_DEADMAN)."""
+        if not self._pack_lock.acquire(blocking=False):
+            return {"ok": False, "error": "Une ouverture est déjà en cours."}
+        started = False
+        try:
+            plan = self._guard(lambda: self._pack_plan(count, defi_id, rep, PACKS_LIVE_MAX))
+            if isinstance(plan, dict):
+                return plan
+            want, proof, me = plan
+            job = {"id": (self._packs_live or {}).get("id", 0) + 1, "running": True, "wanted": want, "packs": [], "tickets": [], "stopped": None,
+                   "error": None, "me": safe_me(me, None), "poll": time.monotonic()}
+            self._packs_live = job
+            self._packs_halt.clear()
+            threading.Thread(target=self._packs_run, args=(job, want, proof, me), daemon=True).start()
+            started = True
+            return self.packs_job()
+        except RuntimeError:
+            return {"ok": False, "error": "Impossible de lancer l'ouverture."}
+        finally:
+            if not started:
+                self._pack_lock.release()
+
+    def _packs_run(self, job, want, proof, me):
+        def deliver(cards, last_me, ticket):
+            if ticket:  # noté avant le paquet : l'écran ne peut pas voir l'un sans l'autre
+                job["tickets"].append(len(job["packs"]))
+            job["packs"].append(cards)
+            job["me"] = safe_me(last_me, None)
+
+        def halt():
+            if self._packs_halt.wait(PACK_PAUSE):
+                return "stopped"
+            return "away" if time.monotonic() - job["poll"] > PACKS_DEADMAN else None
+        out = self._guard(lambda: dict(zip(("stopped", "error"), self._pack_loop(want, proof, me, deliver, halt)[:2])))
+        failed = out.get("ok") is False
+        job["stopped"], job["error"] = ("error", out.get("error")) if failed else (out["stopped"], out["error"])
+        try:
+            n = len(job["packs"])
+            self._log_action(f"{n} paquet(s) ouverts" if n else "Ouverture de paquets", {"ok": bool(n), "error": job["error"]})
+        finally:  # « terminé » n'est annoncé qu'une fois le verrou libéré
+            self._pack_lock.release()
+            job["running"] = False
+
+    def packs_job(self, after=0):
+        """Où en est le lot (ou le dernier) : les paquets arrivés depuis le `after`-ième. Aucun appel au site."""
+        job = self._packs_live
+        if job is None:
+            return {"ok": True, "job": None}
+        job["poll"] = time.monotonic()
+        running = job["running"]  # lu avant les paquets : « terminé » ne peut pas en oublier un
+        skip = after if isinstance(after, int) and not isinstance(after, bool) and after > 0 else 0
+        return {"ok": True, "job": {**{k: v for k, v in job.items() if k not in ("poll", "packs")}, "running": running,
+                                    "done": len(job["packs"]), "after": skip, "packs": job["packs"][skip:]}}
+
+    def packs_stop(self):
+        self._packs_halt.set()
+        return {"ok": True}
+
+    def open_gold_pack(self, source=None):
+        """Paquet doré (offert, ou PRO du jour) : seulement quand le profil l'indique, comme le site. Un clic = un paquet.
+        `source` : un doré spécial (légendaire, mythique ou chromatique garantie) choisi par le joueur."""
         if not self._pack_lock.acquire(blocking=False):
             return {"ok": False, "error": "Une ouverture est déjà en cours."}
 
@@ -314,7 +433,10 @@ class Service:
             _, me = self._state()
             if not (me.get("proPack") or me.get("paquetOr")):
                 return {"ok": False, "error": "Aucun paquet doré disponible pour le moment."}
-            d = self._client.open_gold_pack() or {}
+            src = gold_source(me) if source is None else source if source in GOLD_SPECIALS and pack_counts(me)[2].get(source) else None
+            if not src:
+                return {"ok": False, "error": "Aucun paquet doré de ce genre pour le moment."}
+            d = self._client.open_gold_pack(src) or {}
             self._seen_ts = ((d.get("me") or {}).get("revoirTs") or {}).get("or")
             self._seen_genre = "or"
             cards = [expand_pack_card(c) for c in d.get("cards") or [] if isinstance(c, dict)]

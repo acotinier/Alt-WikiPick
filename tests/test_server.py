@@ -306,3 +306,38 @@ def test_spa_fallback_and_path_traversal(tmp_path):
     assert js.headers["cache-control"].endswith("immutable") and js.headers["content-type"].startswith("text/javascript")
     assert c.get("/../secret.txt").text != "secret" and c.get("/%2e%2e/secret.txt").text != "secret"
     assert c.get("/api/inconnu").status_code in (404, 405)
+
+
+def test_a_repeated_key_never_runs_the_action_twice(tmp_path, monkeypatch):
+    from server.rpc import WRITES
+    assert WRITES <= ALLOWED
+    app, c = make(tmp_path)
+    log_in(c)
+    sent = []
+    monkeypatch.setattr(Service, "message_send", lambda self, to, text: sent.append(text) or {"ok": True, "n": len(sent)})
+    body = {"args": ["zoé", "salut"], "key": "k-123456789"}
+    first = c.post("/api/rpc/message_send", json=body).json()
+    again = c.post("/api/rpc/message_send", json=body).json()
+    assert first == again == {"ok": True, "n": 1} and sent == ["salut"]
+    other = c.post("/api/rpc/message_send", json={**body, "args": ["zoé", "autre"]}).json()
+    assert other["n"] == 2, "la même clé avec un autre contenu est une autre action"
+    assert c.post("/api/rpc/message_send", json={**body, "key": "k-987654321"}).json()["n"] == 3
+    assert c.post("/api/rpc/message_send", json={**body, "key": "../x"}).status_code == 422
+
+
+def test_concurrent_repeats_wait_for_the_first_answer():
+    rt = Runtime(1, "x", None)
+    runs, gate, out = [], threading.Event(), []
+
+    def slow():
+        runs.append(1)
+        gate.wait(5)
+        return {"ok": True}
+    threads = [threading.Thread(target=lambda: out.append(rt.once("k", slow))) for _ in range(3)]
+    for t in threads:
+        t.start()
+    time.sleep(0.05)
+    gate.set()
+    for t in threads:
+        t.join(5)
+    assert runs == [1] and out == [{"ok": True}] * 3

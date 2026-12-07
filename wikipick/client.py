@@ -144,10 +144,10 @@ class WikiPickClient:
         """Question « es-tu un robot ? » que le site pose avant un paquet quand `me.defi` est vrai (comme social.js)."""
         return self._get_json("/api/defi")
 
-    def open_pack(self, proof=None):
+    def open_pack(self, proof=None, source=None):
         """Ouvre UN paquet (action manuelle, jamais en boucle). proof = {defi, rep} : la réponse cliquée par le joueur.
         -> {cards: [...], me: {...}}"""
-        return self._post_json("/api/open", {"sait": 1, **(proof or {})})
+        return self._post_json("/api/open", {"sait": 1, **({"source": source} if source else {}), **(proof or {})})
 
     def pack_seen(self, ts, genre="normal"):
         """Dit au serveur que les cartes ont été affichées (sinon un bouton « Revoir » reste sur le site)."""
@@ -266,6 +266,22 @@ class WikiPickClient:
     def card_for_sale(self, card_id, on):
         return self._post_json("/api/card/avendre", {"card_id": card_id, "on": bool(on)})
 
+    # Nouveautés (roue, objectif, trophées, albums, cosmétiques, souhaits) : seuls ces chemins-là, tous écrits dans events.py.
+    PAGES = frozenset(("roue", "objectif", "trophees", "wishlist", "albums", "album"))
+    ACTIONS = frozenset(("roue/tourner", "objectif/prendre", "trophees/prendre", "trophees/choisir", "trophees/titre", "trophees/favori", "trophees/porter",
+                         "saison/dos", "saison/cadre", "saison/pseudo", "profile/style", "skin/poser", "albums/creer", "albums/supprimer", "albums/vedette",
+                         "albums/ordre", "album/remplir", "album/page/vider"))
+
+    def get_page(self, name, **query):
+        if name not in self.PAGES:
+            raise ApiError("Page inconnue.")
+        return self._get_json("/api/" + name + ("?" + urlencode(query) if query else ""))
+
+    def post_action(self, name, body):
+        if name not in self.ACTIONS:
+            raise ApiError("Action inconnue.")
+        return self._post_json("/api/" + name, body)
+
     def wish(self, cid, on, card):
         return self._post_json("/api/wish", {"cid": cid, "on": bool(on), "card": card})
 
@@ -279,9 +295,9 @@ class WikiPickClient:
         """WIKI-PRO : le serveur ne répond qu'aux abonnés. L'appelant ne tente rien si le profil n'est pas abonné."""
         return self._get_json("/api/pro/marche?" + urlencode({"cid": cid, "r": rarity, "sh": 1 if shiny else 0}))
 
-    def open_gold_pack(self):
+    def open_gold_pack(self, source=None):
         """Paquet doré (offert ou PRO du jour), quand le profil l'indique (`proPack` / `paquetOr`)."""
-        return self._post_json("/api/pro/paquet", {"sait": 1})
+        return self._post_json("/api/pro/paquet", {"sait": 1, **({"source": source} if source else {})})
 
     # ---- arène : invitations et combats à deux, sur clic ; le serveur joue tout le duel ----
     def combat(self):

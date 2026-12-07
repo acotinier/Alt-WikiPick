@@ -1,8 +1,8 @@
-// Routeur minimal par hash : #/section/sous-page/paramètre. Aucune dépendance.
-export const route = $state({ path: '/collection', parts: ['collection'] });
+// Routeur minimal par hash : #/page/paramètre. Aucune dépendance.
+export const route = $state({ path: '/packs', parts: ['packs'] });
 
 function parse() {
-  let h = decodeURIComponent((location.hash || '').replace(/^#/, '')) || '/collection';
+  let h = decodeURIComponent((location.hash || '').replace(/^#/, '')) || '/packs';
   if (!h.startsWith('/')) h = '/' + h;
   route.path = h.split('?')[0];
   route.parts = route.path.split('/').filter(Boolean);
@@ -19,15 +19,12 @@ export const go = (path, replace = false) => {
   else location.hash = target;
 };
 
-// Sections de l'appli : 5 onglets en bas (mobile) ou dans la colonne de gauche (grand écran).
+// Six pages, sans sous-onglets : chacune montre tout son sujet d'un coup. Raccourcis clavier 1 à 6.
 export const SECTIONS = [
-  { id: 'collection', label: 'Collection', icon: 'cards', to: '/collection' },
-  { id: 'packs', label: 'Paquets', icon: 'pack', to: '/packs/open',
-    subs: [['open', 'Ouvrir'], ['fusion', 'Fusion']] },
-  { id: 'market', label: 'Marché', icon: 'gavel', to: '/market/auctions',
-    subs: [['auctions', 'Enchères'], ['trades', 'Échanges']] },
-  { id: 'social', label: 'Social', icon: 'users', to: '/social/messages',
-    subs: [['messages', 'Messages'], ['friends', 'Amis'], ['guild', 'Guilde'], ['arena', 'Arène']] },
-  { id: 'me', label: 'Moi', icon: 'user', to: '/me/profile',
-    subs: [['profile', 'Profil'], ['season', 'Season Pass'], ['rewards', 'Récompenses'], ['rank', 'Classement'], ['stats', 'Stats'], ['news', 'Nouveautés']] },
+  { id: 'packs', label: 'Paquets', icon: 'pack' },
+  { id: 'collection', label: 'Collection', icon: 'cards' },
+  { id: 'market', label: 'Marché', icon: 'gavel' },
+  { id: 'social', label: 'Social', icon: 'users' },
+  { id: 'progress', label: 'Récompenses', short: 'Bonus', icon: 'gift' }, // `short` : barre du bas, sur téléphone
+  { id: 'me', label: 'Profil', icon: 'user' },
 ];

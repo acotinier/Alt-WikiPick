@@ -27,7 +27,7 @@ from wikipick.parse import parse_pack_challenge
 
 from . import config
 from .accounts import AccountStore
-from .rpc import ALLOWED
+from .rpc import ALLOWED, WRITES
 from .runtime import Hub
 from .security import SECURITY_HEADERS, RateLimiter, Vault, load_key
 
@@ -39,6 +39,7 @@ MIME = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
 
 class Call(BaseModel):
     args: list = Field(default_factory=list, max_length=8)
+    key: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class LoginBody(BaseModel):
@@ -233,7 +234,10 @@ def create_app(settings=None, client_factory=None):
             inspect.signature(fn).bind(*call.args)
         except TypeError:
             raise HTTPException(422, "Arguments invalides.")
-        out = fn(*call.args)
+        if call.key and method in WRITES:  # la clé est liée à l'appel exact : la réutiliser ailleurs ne rend pas une autre réponse
+            out = rt.once((call.key, method, json.dumps(call.args, sort_keys=True)), lambda: fn(*call.args))
+        else:
+            out = fn(*call.args)
         if isinstance(out, dict) and out.get("expired"):
             forget(rt.uid)
         return out

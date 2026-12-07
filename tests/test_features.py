@@ -2,6 +2,8 @@
 
 Le client est un faux : aucun test ne parle au site, aucun test n'attend vraiment entre deux paquets."""
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -27,17 +29,25 @@ class Fake:
     def state(self):
         return {"me": dict(self.me), "info": {}}
 
-    def open_pack(self, proof=None):
+    def open_pack(self, proof=None, source=None):
         if self.fail_at == self.opened + 1:
             raise ApiError("Réseau indisponible : ConnectionError")
         self.opened += 1
         self.proofs.append(proof)
+        self.calls.append(("open", source))
         self.me["packs"] -= 1
+        if source == "reserve" and "packReserve" in self.me:
+            self.me["packReserve"] -= 1
+        if source in (self.me.get("speciaux") or {}):
+            self.me["speciaux"] = {**self.me["speciaux"], source: self.me["speciaux"][source] - 1}
         if self.opened == 2 and getattr(self, "defi_after_2", False):
             self.me["defi"] = True
         i = self.opened
         cards = [{"cid": f"fr:P{i}_{k}", "n": f"Carte {i}-{k}", "d": "", "img": None, "r": "C", "v": 1, "id": i * 10 + k, "isNew": k == 0} for k in range(5)]
-        return {"cards": cards, "me": {**self.me, "revoirTs": {"normal": 1000 + i}}}
+        out = {"cards": cards, "me": {**self.me, "revoirTs": {"normal": 1000 + i}}}
+        if i == getattr(self, "ticket_at", 0):
+            out["roueTicket"] = 1
+        return out
 
     def pack_seen(self, ts, genre="normal"):
         self.calls.append(("seen", ts, genre))
@@ -267,3 +277,128 @@ def test_bulk_tag_validates_and_filters_the_answer(tmp_path):
 def test_bulk_methods_are_exposed_to_the_web():
     from server.rpc import ALLOWED
     assert {"cards_lock", "cards_tag"} <= ALLOWED
+
+
+# ---------------------------------------------------------------- paquets suivis en direct (web)
+def follow(s, timeout=5):
+    """Suit le lot comme l'interface : rend les paquets arrivés et le dernier état."""
+    packs, end = [], time.monotonic() + timeout
+    while True:
+        job = s.packs_job(len(packs))["job"]
+        packs += job["packs"]
+        if not job["running"]:
+            return packs, job
+        assert time.monotonic() < end, "le lot ne se termine pas"
+        time.sleep(0.005)
+
+
+def test_packs_job_delivers_each_pack_as_soon_as_the_site_answers(tmp_path, quick):
+    fake, gate = Fake(packs=5), threading.Event()
+    real = fake.open_pack
+
+    def slow(proof=None, source=None):
+        if fake.opened == 1:
+            assert gate.wait(5)
+        return real(proof, source)
+    fake.open_pack = slow
+    s = service(tmp_path, fake)
+    assert s.packs_start(3)["ok"]
+    end = time.monotonic() + 5
+    while s.packs_job()["job"]["done"] < 1:
+        assert time.monotonic() < end
+        time.sleep(0.005)
+    job = s.packs_job()["job"]
+    assert job["running"] and len(job["packs"]) == 1, "le premier paquet est visible alors que le second n'a pas répondu"
+    assert s.packs_start(2)["ok"] is False and s.open_pack()["ok"] is False, "aucune autre ouverture pendant le lot"
+    gate.set()
+    packs, job = follow(s)
+    assert len(packs) == 3 and job["stopped"] is None and fake.opened == 3
+    assert "secret@example.org" not in str(s.packs_job())
+    assert [a["action"] for a in s.actions_get()["actions"]] == ["3 paquet(s) ouverts"]
+    assert s.packs_job(2)["job"]["packs"] == packs[2:]
+    assert s.packs_start(1)["ok"] and follow(s)[1]["id"] == 2, "le verrou est bien rendu"
+
+
+def test_packs_job_keeps_the_same_bounds_as_the_batch(tmp_path, quick):
+    f = Fake(packs=5, defi=True)
+    s = service(tmp_path, f)
+    r = s.packs_start(3)
+    assert r["ok"] is False and r["challenge"] is True and f.opened == 0, "sans réponse du joueur, aucun paquet"
+    assert s.packs_start(svc.PACKS_LIVE_MAX + 1)["ok"] is False and f.opened == 0
+    assert s.packs_start(1, "abcDEF_123", 4)["ok"], "un refus ne garde pas le verrou"
+    follow(s)
+    f2 = Fake(packs=5)
+    f2.defi_after_2 = True
+    s2 = service(tmp_path / "b", f2)
+    s2.packs_start(5)
+    packs, job = follow(s2)
+    assert len(packs) == 2 and job["stopped"] == "challenge" and f2.opened == 2
+    f3 = Fake(packs=5)
+    f3.fail_at = 3
+    s3 = service(tmp_path / "c", f3)
+    s3.packs_start(5)
+    packs, job = follow(s3)
+    assert len(packs) == 2 and job["stopped"] == "error" and "Réseau" in job["error"] and f3.opened == 2
+
+
+def test_packs_job_goes_past_twenty_up_to_what_the_player_owns(tmp_path, quick):
+    f = Fake(packs=45)
+    s = service(tmp_path, f)
+    assert s.packs_start(100)["job"]["wanted"] == 45, "jamais plus que la réserve"
+    packs, job = follow(s)
+    assert len(packs) == 45 and job["stopped"] is None and f.opened == 45
+
+
+def test_a_batch_never_touches_special_packs_and_names_its_source(tmp_path, quick):
+    f = Fake(packs=9)
+    f.me.update(packReserve=2, packMax=10, speciaux={"epique": 3, "inconnu": 5})
+    s = service(tmp_path, f)
+    assert s.packs_start(50)["job"]["wanted"] == 6, "9 paquets dont 3 spéciaux : 6 à ouvrir en lot"
+    packs, job = follow(s)
+    assert [c[1] for c in f.calls if c[0] == "open"] == ["reserve", "reserve", "stock", "stock", "stock", "stock"]
+    assert job["me"]["speciaux"] == {"epique": 3} and job["me"]["stock"] == 0
+    r = s.open_pack()
+    assert r["ok"] is False and f.opened == 6, "il ne reste que des spéciaux : rien ne part sans les choisir"
+    assert s.open_pack(None, None, "mythique")["ok"] is False and s.open_pack(None, None, "reserve")["ok"] is False and f.opened == 6
+    assert s.open_pack(None, None, "epique")["ok"] and f.calls[-1] == ("open", "epique")
+
+
+def test_gold_source_follows_the_site():
+    assert svc.gold_source({"proPack": True}) == "jour" and svc.gold_source({"paquetOr": 1}) == "or"
+    assert svc.gold_source({"paquetOr": 1, "speciaux": {"or_legende": 1}}) is None, "un doré spécial se choisit"
+    assert svc.gold_source({}) is None
+
+
+def test_packs_job_stops_on_request_and_when_nobody_watches(tmp_path, monkeypatch):
+    monkeypatch.setattr(svc, "PACK_PAUSE", 0.05)
+    s = service(tmp_path, Fake(packs=20))
+    s.packs_start(20)
+    s.packs_stop()
+    packs, job = follow(s)
+    assert job["stopped"] == "stopped" and len(packs) < 20
+    monkeypatch.setattr(svc, "PACKS_DEADMAN", 0.0)
+    f = Fake(packs=20)
+    s2 = service(tmp_path / "b", f)
+    s2.packs_start(20)
+    time.sleep(0.4)
+    assert s2.packs_job()["job"]["stopped"] == "away" and f.opened < 20
+
+
+# ---------------------------------------------------------------- le tour de roue offert à l'ouverture
+def test_a_pack_can_come_with_a_free_wheel_spin(tmp_path, quick):
+    fake = Fake(packs=5)
+    fake.ticket_at = 1
+    assert service(tmp_path, fake).open_pack()["ticket"] is True
+    fake.ticket_at = 0
+    assert service(tmp_path, fake).open_pack()["ticket"] is False
+
+    fake = Fake(packs=5)
+    fake.ticket_at = 2
+    s = service(tmp_path / "lot", fake)
+    assert s.packs_start(3)["ok"]
+    for _ in range(500):
+        job = s.packs_job()["job"]
+        if not job["running"]:
+            break
+        time.sleep(0.01)
+    assert job["tickets"] == [1] and job["done"] == 3

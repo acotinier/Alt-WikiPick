@@ -3,7 +3,7 @@ import { go } from './router.svelte.js';
 import { ui } from './store.svelte.js';
 
 const SITE = 'https://wiki-pick.com/';
-const PAGES = { guild: '/social/guild', combat: '/social/arena', packs: '/packs', coll: '/collection', nouveautes: '/me/news', market: '/market/auctions', rewards: '/me/rewards', saison: '/me/season', trades: '/market/trades' };
+const PAGES = { guild: '/social', combat: '/social', packs: '/packs', coll: '/collection', nouveautes: '/me/news', market: '/market', rewards: '/progress', saison: '/progress', trades: '/market' };
 const EXTERNAL = new Set(['wbc', 'support', 'post']);   // pas d'écran chez nous : on ouvre le site
 
 const split = (link) => { const s = String(link || ''), i = s.indexOf(':'); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; };
@@ -22,6 +22,6 @@ export function follow(link) {
   if (kind === 'sheet') { ui.auction = +arg; return true; }
   if (kind === 'site') { window.open(SITE, '_blank', 'noopener,noreferrer'); return true; }
   if (kind !== 'page') return false;
-  go(k === 'profile' ? `/player/${arg}` : k === 'msg' ? `/social/messages/${arg}` : PAGES[k]);
+  go(k === 'profile' ? `/player/${arg}` : k === 'msg' ? `/social/${arg}` : PAGES[k]);
   return true;
 }

@@ -9,11 +9,12 @@ export const isTop = (c) => TOP.has(c.rarity) || !!c.shiny;
 
 export const fmt = (n) => Number(n || 0).toLocaleString('fr-FR').replace(/ /g, ' ');
 export const compact = (n) => Number(n || 0).toLocaleString('fr-FR', { notation: 'compact' });
-export const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
+export const plural = (n, one, many = one + 's') => `${fmt(n)} ${n > 1 ? many : one}`;
 
 export function clock(s) {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  if (h >= 48) return `${Math.floor(h / 24)} j ${h % 24} h`;
   return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`;
 }
 

@@ -48,6 +48,9 @@ const S = {
   logged: localStorage.getItem('mock-logged') !== '0',
   cards: makeCards(), coins: 1629, packs: 3, defi: false, unread: 2, unreadMsg: 2, friendReq: 1, trades: 1,
   prefs: {}, watch: [], log: [], bids: {}, packsOpened: 0,
+  wheel: { tours: 1, won: '' }, goalPris: [1], wishes: [4, 20], looks: { worn: { back: 'lagon', frame: '', font: '', logo: '', background: '', emblem: '' }, skin: 0, orn: 0 },
+  albums: [{ id: 1, name: 'Mes peintres', featured: true, pages: [{ id: 11, title: 'Renaissance', text: '', cards: [0, 4, 8] }] }, { id: 2, name: 'Montagnes', featured: false, pages: [] }],
+  troph: { chosen: ['collection'], favorites: [], taken: false, title: null },
   friends: [{ name: 'Camille', avatar: null, fav: true }, { name: 'Zoé', avatar: null, fav: false }, { name: 'Théo', avatar: null, fav: false }],
   incoming: [{ name: 'Inès', avatar: null, fav: false }], outgoing: [{ name: 'Malo', avatar: null, fav: false }],
   threads: { Camille: [{ id: 1, mine: false, text: 'Salut ! Tu as une Joconde à échanger ?' }, { id: 2, mine: true, text: 'Peut-être, je regarde ça ce soir.' }, { id: 3, mine: false, text: 'Top, merci 🙏' }], Zoé: [{ id: 4, mine: true, text: 'ok' }] },
@@ -82,7 +85,7 @@ function seasonState() {
 }
 
 function me() {
-  return { id: 1, name: 'Alex', coins: S.coins, packs: S.packs, packMax: 10, packReserve: S.packs, next: 423, cards: S.cards.length, pro: false, succes: 1, aucLive: 0, aucMax: 5,
+  return { id: 1, name: 'Alex', coins: S.coins, packs: S.packs, packMax: 10, packReserve: S.packs, reserve: S.packs, stock: 0, speciaux: { ...(S.speciaux || {}) }, next: 423, cards: S.cards.length, pro: false, succes: 1, aucLive: 0, aucMax: 5,
     niveau: S.season.level, unread: S.unread, unreadMsg: S.unreadMsg, trades: S.trades, friendReq: S.incoming.length, proPack: 0, paquetOr: S.gold ? 1 : 0, proCards: 20, defi: S.defi, avatar: null };
 }
 const rewards = () => ({ quests: S.quests, welcome: S.welcome, streak: S.streak, guild_chat: { guild: 3, last: 10, seen: 8 } });
@@ -106,7 +109,36 @@ const guildData = (id) => ({ id, name: id === 3 ? 'Les Encyclopédistes' : 'Autr
   feed: id === 3 ? [{ id: 9, name: 'Ada', card: card(18, 'L'), ts: now() - 100, likes: 2, liked: false, points: 900, comments: [{ id: 1, name: 'Bob', text: 'Bravo !', ts: now() - 50, can_delete: false }] }] : [],
   chat: id === 3 ? S.chat : [] });
 
+const packsView = (after) => {
+  const j = S.pjob;
+  if (!j) return { ok: true, job: null };
+  const { queue, packs, ...rest } = j;
+  return { ok: true, job: { ...rest, me: me(), done: packs.length, after, packs: packs.slice(after) } };
+};
+
+// ---- roue, objectif, trophées, apparence, souhaits, albums : formes de wikipick/events.py ----
+const wheel = () => ({ open: true, starts: 0, subscriber: false, tours: S.wheel.tours, bonus: 0, xmas: true, next: now() + 3600 * 7, can: S.wheel.tours > 0, won: S.wheel.won,
+  prizes: ['50 Wikiki', '3 paquets', 'Un tour de plus', 'Paquet épique', 'Paquet mythique'].map((title) => ({ title, kind: 'wikiki', weight: 1 })) });
+const goal = () => ({ open: true, total: 64200, target: 100000, end: now() + 86400 * 12, mine: 143, need: 20, top: [{ rank: 1, name: 'Ada', avatar: null, packs: 2210 }, { rank: 2, name: 'Bob', avatar: null, packs: 1780 }],
+  tiers: [[1, 10000, '200 Wikiki'], [2, 40000, 'Paquet légendaire'], [3, 80000, 'Carte exclusive']].map(([n, at, title]) => {
+    const taken = S.goalPris.includes(n), unlocked = 64200 >= at;
+    return { n, at, title, kind: 'wikiki', taken, unlocked, claimable: unlocked && !taken, why: taken ? 'Récupérée' : unlocked ? '' : 'Pas encore débloquée' };
+  }) });
+function trophies() {
+  const T = S.troph;
+  const families = [['collection', 'Collectionneur', '📚', 96, 100, T.taken ? 0 : 1], ['marche', 'Marchand', '⚖️', 4, 10, 0], ['arene', 'Duelliste', '⚔️', 12, 25, 1]].map(([code, name, emoji, n, next, ready]) => ({
+    code, name, emoji, color: '#8b5cf6', n, level: 1, next, ready, chosen: T.chosen.includes(code), tiers: [{ code: `${code}:2`, k: 2, at: next, ready: ready > 0, taken: false, rewards: [{ kind: 'wikiki', label: '100 Wikiki', key: '' }] }] }));
+  const titles = [{ code: 't1', title: 'Rat de bibliothèque', emoji: '🐭' }];
+  return { ready: families.filter((f) => f.chosen).reduce((t, f) => t + f.ready, 0), families, favorites: T.favorites, titles, title: titles.find((x) => x.code === T.title) || null,
+    week: { chosen: T.chosen, max: 2, left: 2 - T.chosen.length, running: true, ends: '', remaining: 'Il reste 4 jours.' } };
+}
+const styleView = () => ({ worn: S.looks.worn, color: '', color2: '', owned: { back: [{ key: 'lagon', name: 'Lagon' }, { key: 'nuit', name: 'Nuit étoilée' }], frame: [{ key: 'laiton', name: 'Laiton' }], font: [], logo: [], background: [{ key: 'neige', name: 'Neige' }], emblem: [] },
+  skins: [{ key: 'givre', name: 'Givre', card_id: S.looks.skin, card_name: '' }], ornaments: [{ key: 'ruban', name: 'Ruban', card_id: S.looks.orn }] });
+const albumHead = (a) => ({ id: a.id, name: a.name, cards: a.pages.reduce((t, p) => t + p.cards.length, 0), written: a.pages.length, featured: a.featured });
+
 window.__mock = S; // idem : les tests peuvent préparer l'état
+// `__mock.ticket = true` : le prochain paquet offre un tour de roue
+const ticketNow = () => { if (!S.ticket) return false; S.ticket = false; S.wheel.tours++; return true; };
 const H = {
   load_me: () => ({ ok: true, me: me(), names: NAMES, info: INFO, rewards: rewards() }),
   load_collection: () => ({ ok: true, rank: { rank: 232, total: 6898, points: 14374, cards: 300, toNext: 15, nextName: 'Rival' }, tags: S.tags, masked: S.masked || [], cards: S.cards, stats: stats(S.cards) }),
@@ -116,7 +148,7 @@ const H = {
   watch_get: () => ({ ok: true, list: S.watch }),
   watch_set: (cid, name, on) => { S.watch = S.watch.filter((w) => w.cid !== cid); if (on) S.watch.push({ cid, name }); return { ok: true, list: S.watch }; },
   load_card: (cid) => ({ ok: true, population: { copies: 1284, players: 311, shiny: 9 }, extract: "La Joconde est un portrait peint à l’huile sur panneau de peuplier par Léonard de Vinci au début du XVIe siècle. Exposé au musée du Louvre depuis 1797, ce tableau est l’une des œuvres d’art les plus célèbres au monde. Son sourire énigmatique, son clair-obscur et la profondeur de son paysage en font un sommet de la Renaissance italienne. Elle est conservée derrière une vitre blindée, dans la salle des États, et attire plusieurs millions de visiteurs chaque année.",
-    mine: (S.cards.find((c) => c.cid === cid) || { ids: [] }).ids.map((id, i) => ({ id, for_sale: false, state: i === 1 ? 'locked' : 'free', shiny: false, via: i ? 'paquet' : 'enchere', ts: now() - 86400 * (3 + i), price: i ? null : 250, from: i ? '' : 'Bob', lot: false })),
+    mine: (S.cards.find((c) => c.cid === cid) || { ids: [] }).ids.map((id, i) => ({ id, for_sale: false, state: i === 1 ? 'locked' : 'free', shiny: !!S.cards.find((c) => c.cid === cid).shiny, via: i ? 'paquet' : 'enchere', ts: now() - 86400 * (3 + i), price: i ? null : 250, from: i ? '' : 'Bob', lot: false })),
     wished: false, friends: ['Camille', 'Inès'], guild: ['Ada'], friend_wishes: ['Théo'], auctions: [auc(31, { card: card(4, 'L'), ends_at: now() + 120 })] }),
   recycle: (ids) => { S.coins += 40 * ids.length; return { ok: true, gain: 40 * ids.length, sold: ids.length, locked: 0 }; },
   card_lock: (id, cid, sh, on) => ({ ok: true, locked: on }),
@@ -124,15 +156,16 @@ const H = {
   wish_set: (cid, on) => ({ ok: true, wished: on }),
   auction_create: () => ({ ok: true }),
   pack_challenge: () => ({ ok: true, challenge: CHALLENGE }),
-  open_pack: (defi, rep) => {
+  open_pack: (defi, rep, source) => {
     if (S.defi && defi == null) return { ok: false, challenge: true, error: 'Le site demande une petite vérification avant ce paquet.' };
     if (S.defi && rep !== 1) return { ok: false, error: 'Mauvaise réponse : réessaie.' };
-    S.defi = false; S.packs = Math.max(0, S.packs - 1); S.packsOpened++;
+    if (source) { if (!(S.speciaux || {})[source]) return { ok: false, error: 'Plus de paquet de ce genre à ouvrir.' }; S.speciaux[source]--; if (!S.speciaux[source]) delete S.speciaux[source]; } else S.packs = Math.max(0, S.packs - 1);
+    S.defi = false; S.packsOpened++;
     const pk = (i, r, sh, nw) => card(i, r, { shiny: sh, new: nw, ids: [i + 1] });
-    return { ok: true, me: me(), cards: [pk(10, 'C', false, false), pk(6, 'PC', false, true), pk(14, 'R', false, false), pk(3, 'SR', false, true), pk(4, 'L', true, true)] };
+    return { ok: true, me: me(), ticket: ticketNow(), cards: [pk(10, 'C', false, false), pk(6, 'PC', false, true), pk(14, 'R', false, false), pk(3, 'SR', false, true), pk(4, 'L', true, true)] };
   },
-  open_gold_pack: () => {
-    S.gold = false;
+  open_gold_pack: (source) => {
+    if (source && S.speciaux) delete S.speciaux[source]; else S.gold = false;
     const cards = Array.from({ length: 20 }, (_, i) => card(i + 2, i === 19 ? 'L' : ['C', 'C', 'PC', 'R'][i % 4], { new: i % 6 === 0, ids: [i + 1] }));
     return { ok: true, cards, me: me() };
   },
@@ -164,7 +197,7 @@ const H = {
   auction_price: () => ({ ok: true }),
   load_trades: (box) => ({ ok: true, now: now(), trades: box === 'history' ? [] : [
     { id: 5, incoming: true, other: 'Camille', give: [card(4, 'R')], get: [card(1, 'SR'), card(9, 'C')], give_coins: 0, get_coins: 50, status: 'pending', message: 'Un échange équitable ?', valid: true, created: now() - 120, closed: 0 },
-    { id: 7, incoming: false, other: 'Zoé', give: [card(12, 'PC')], get: [card(3, 'SR')], give_coins: 10, get_coins: 0, status: 'pending', message: '', valid: true, created: now() - 3600, closed: 0 }] }),
+    { id: 7, incoming: false, other: 'Zoé', give: [card(12, 'PC')], get: [card(3, 'SR')], give_coins: 10, get_coins: 0, status: 'pending', message: '', valid: true, created: now() - 3600, closed: 0 }].filter((t) => t.incoming === (box === 'received')) }),
   trade_action: () => { S.trades = 0; return { ok: true }; },
   trade_send: () => ({ ok: true }),
   user_cards: () => ({ ok: true, groups: [{ card: card(1, 'SR'), ids: [9001, 9002] }, { card: card(9, 'C'), ids: [9003] }] }),
@@ -242,6 +275,26 @@ const H = {
     const packs = Array.from({ length: k }, (_, j) => [pk(10 + j, 'C', false), pk(6 + j, 'PC', j === 0), pk(14, 'R', false), pk(3 + j, j === 1 ? 'SR' : 'C', true), pk(7 + j, 'C', false)]);
     return { ok: true, packs, wanted: k, stopped: null, error: null, me: me() };
   },
+  // le lot suivi en direct : chaque demande de l'écran fait arriver un paquet (`__mock.defiAfter = 2` : vérification après 2)
+  packs_start: (count, defi, rep) => {
+    if (S.pjob && S.pjob.running) return { ok: false, error: 'Une ouverture est déjà en cours.' };
+    const all = H.open_packs(count, defi, rep);
+    if (!all.ok) return all;
+    S.packs += all.wanted; S.packsOpened -= all.wanted;
+    S.pjob = { id: ((S.pjob && S.pjob.id) || 0) + 1, running: true, wanted: all.wanted, queue: all.packs, packs: [], tickets: [], stopped: null, error: null };
+    return packsView(0);
+  },
+  packs_job: (after = 0) => {
+    const j = S.pjob;
+    if (j && j.running) {
+      if (ticketNow()) j.tickets.push(j.packs.length);
+      j.packs.push(j.queue.shift()); S.packs--; S.packsOpened++;
+      if (!j.queue.length) j.running = false;
+      else if (j.packs.length === S.defiAfter) { S.defi = true; S.defiAfter = 0; j.running = false; j.stopped = 'challenge'; }
+    }
+    return packsView(after);
+  },
+  packs_stop: () => { if (S.pjob && S.pjob.running) { S.pjob.running = false; S.pjob.stopped = 'stopped'; } return { ok: true }; },
   fusion_get: (rank, page = 0) => fusionState(rank || 'C', page),
   fusion_do: (ids, page = 0) => {
     S.fus.stock = S.fus.stock.filter((c) => !ids.includes(c.id));
@@ -268,6 +321,29 @@ const H = {
     return { ok: true, job: j || null };
   },
   fusion_stop: () => { if (S.job && S.job.running) { S.job.running = false; S.job.reason = 'stopped'; } return { ok: true }; },
+  wheel_get: () => ({ ok: true, wheel: wheel() }),
+  wheel_spin: () => { if (S.wheel.tours < 1) return { ok: false, error: 'Aucun tour de roue à jouer pour le moment.' }; S.wheel.tours--; S.wheel.won = '3 paquets'; S.packs += 3; return { ok: true, prize: { title: '3 paquets', kind: 'paquets' }, wheel: wheel() }; },
+  goal_get: () => ({ ok: true, goal: goal() }),
+  goal_claim: (n) => { if (S.goalPris.includes(n) || n > 2) return { ok: false, error: 'Cette récompense ne peut pas être récupérée.' }; S.goalPris.push(n);
+    return { ok: true, title: 'Paquet légendaire', reserve: false, goal: goal(), cards: Array.from({ length: 20 }, (_, i) => card(i + 3, i === 19 ? 'L' : ['C', 'C', 'PC', 'R'][i % 4], { new: i % 5 === 0, ids: [i + 1] })) }; },
+  trophies_get: () => ({ ok: true, trophies: trophies() }),
+  trophy_take: () => { S.troph.taken = true; S.coins += 100; return { ok: true, cards: [], card: null, trophies: trophies() }; },
+  trophy_choose: (codes) => { S.troph.chosen.push(...codes); return { ok: true, trophies: trophies() }; },
+  trophy_title: (code) => { S.troph.title = code; return { ok: true, code }; },
+  trophy_favorite: (code, on) => { S.troph.favorites = S.troph.favorites.filter((c) => c !== code).concat(on ? [code] : []); return { ok: true, on }; },
+  style_get: () => ({ ok: true, pro: !!S.pro, style: styleView() }),
+  style_wear: (kind, key) => { S.looks.worn[kind] = key; return { ok: true, kind, key }; },
+  style_colors: () => (S.pro ? { ok: true } : { ok: false, error: 'La couleur du pseudo est réservée aux abonnés WIKI-PRO.' }),
+  skin_set: (kind, key, id) => { S.looks[kind === 'skin' ? 'skin' : 'orn'] = id; return { ok: true, key, card_id: id }; },
+  wishlist_get: () => ({ ok: true, items: S.wishes.map((i) => ({ card: card(i, 'SR'), chroma: false, auctions: i % 3, owned: 0 })) }),
+  albums_get: () => ({ ok: true, albums: S.albums.map(albumHead), max_albums: 4, max_pages: 150 }),
+  album_get: (id) => { const a = S.albums.find((x) => x.id === id); return a ? { ok: true, album: { id, name: a.name, pages: a.pages.map((p) => ({ ...p, chapter: '', text2: '', cards: p.cards.map((i) => card(i, 'SR')) })) } } : { ok: false, error: 'Album inconnu.' }; },
+  album_create: () => { const id = Math.max(0, ...S.albums.map((a) => a.id)) + 1; S.albums.push({ id, name: 'Mon album', featured: false, pages: [] }); return { ok: true, id }; },
+  album_delete: (id) => { S.albums = S.albums.filter((a) => a.id !== id); return { ok: true }; },
+  album_feature: (id) => { S.albums.forEach((a) => { a.featured = a.id === id; }); return { ok: true }; },
+  album_order: (ids) => { S.albums = ids.map((i) => S.albums.find((a) => a.id === i)); return { ok: true }; },
+  album_fill: (id, ids) => { S.filled = { id, ids }; return { ok: true, placed: ids.length, already: 0, no_room: 0 }; },
+  album_clear_page: (id, page) => { const p = S.albums.find((a) => a.id === id)?.pages.find((x) => x.id === page); if (p) p.cards = []; return { ok: true }; },
   corbeille_get: () => ({ ok: true, price: 4, minutes: 20, items: [{ id: 801, card: card(11, 'C'), left: 600 }] }),
   corbeille_restore: () => ({ ok: true, restored: 1, cost: 4 }),
   corbeille_empty: () => ({ ok: true, erased: 1 }),

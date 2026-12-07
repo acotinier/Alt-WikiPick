@@ -7,6 +7,14 @@ SITE_NEWS_URL = "https://wiki-pick.com/nouveautes"
 
 # kind : new (nouveau) | better (amélioré) | fix (corrigé)
 CHANGELOG = [
+    {"version": "0.6.0", "date": "2026-12-07", "title": "Version web entièrement refaite", "items": [
+        ("better", "Web : nouveau design en six pages sans sous-onglets. Sur ordinateur, tout est sur le même écran et seules les listes défilent."),
+        ("new", "Web : le paquet d'un côté, les cartes de l'autre ; chaque paquet s'affiche dès que le site répond, et un lot peut dépasser 20 paquets (seconde confirmation)."),
+        ("new", "Web : paquets spéciaux et paquets dorés, et le tour de roue offert à l'ouverture est signalé."),
+        ("new", "Web : roue de Noël, objectif commun, trophées et titres, albums, liste de souhaits, skins et style du profil."),
+        ("new", "Web : les cartes d'un lot aux enchères se feuillettent, avec un aperçu au survol."),
+        ("fix", "Web : un double clic ou un réseau qui hésite n'envoie plus deux fois la même action."),
+    ]},
     {"version": "0.5.2", "date": "2026-10-14", "title": "Des animations démesurées", "items": [
         ("new", "Mythique : l'écran s'assombrit, l'énergie converge et gronde, puis explose (éclair blanc, six ondes, deux couches de rayons, huit foudres, près de cent étincelles), une pluie d'or tombe, la carte arrive géante en tournant et le titre s'écrit lettre par lettre. L'écran tremble et le téléphone vibre."),
         ("better", "Légendaire : charge, explosion, rayons, foudres et carte géante. Exceptionnelle : trois ondes et un titre lettre par lettre. Les appareils modestes jouent la même scène avec moitié moins de particules."),

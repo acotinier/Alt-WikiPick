@@ -11,16 +11,26 @@ async function json(path, init) {
   try {
     r = await fetch(path, { credentials: 'same-origin', ...init });
   } catch {
-    return { ok: false, error: 'Réseau indisponible : vérifie ta connexion.' };
+    return { ok: false, offline: true, error: 'Réseau indisponible : vérifie ta connexion.' };
   }
   let data;
-  try { data = await r.json(); } catch { data = { ok: false, error: `Erreur du serveur (${r.status}).` }; }
+  try { data = await r.json(); } catch { data = { ok: false, offline: r.status >= 502, error: `Erreur du serveur (${r.status}).` }; }
   return data;
 }
 
+// Idempotence : chaque action porte une clé, et le serveur n'exécute qu'une fois une même clé. Tant qu'une action (méthode +
+// arguments) n'a pas eu de réponse, un second clic reprend la même clé ; après une coupure, on renvoie une fois, avec elle.
+const pending = new Map();
+const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12); // randomUUID n'existe pas en http
+
 export async function call(method, ...args) {
   if (MOCK) return (await loadMock()).rpc(method, args);
-  const data = await json(`/api/rpc/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args }) });
+  const sig = method + JSON.stringify(args), key = pending.get(sig) || newKey();
+  pending.set(sig, key);
+  const send = () => json(`/api/rpc/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args, key }) });
+  let data = await send();
+  if (data.offline) { await new Promise((r) => setTimeout(r, 1500)); data = await send(); }
+  if (!data.offline) pending.delete(sig);
   if (data && data.expired) onExpired(data);
   return data;
 }

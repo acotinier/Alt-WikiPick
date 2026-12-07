@@ -373,7 +373,7 @@ def test_open_pack_is_journaled_and_capped(tmp_path, monkeypatch):
     a = _api(tmp_path, monkeypatch)
     me = {"id": 1, "name": "Moi", "email": "secret@example.org", "packs": 2}
     a._client.state = lambda: {"me": me, "info": {}}
-    a._client.open_pack = lambda proof=None: {"cards": [{"cid": "fr:A", "n": "A", "r": "R", "v": 5, "id": 1, "isNew": True, "img": None, "e": "long extrait"}], "me": me}
+    a._client.open_pack = lambda proof=None, source=None: {"cards": [{"cid": "fr:A", "n": "A", "r": "R", "v": 5, "id": 1, "isNew": True, "img": None, "e": "long extrait"}], "me": me}
     r = a.open_pack()
     assert r["ok"] and "email" not in r["me"]
     hist = a.pack_history()["packs"]
@@ -437,7 +437,7 @@ def test_open_pack_asks_the_player_when_the_site_wants_a_check(tmp_path, monkeyp
     me = {"id": 1, "name": "Moi", "packs": 2, "defi": True}
     sent = []
     a._client.state = lambda: {"me": me, "info": {}}
-    a._client.open_pack = lambda proof=None: sent.append(proof) or {"cards": [], "me": {**me, "defi": False}}
+    a._client.open_pack = lambda proof=None, source=None: sent.append(proof) or {"cards": [], "me": {**me, "defi": False}}
     a._client.pack_challenge = lambda: DEFI_SAMPLE
     r = a.open_pack()
     assert r["ok"] is False and r["challenge"] is True and sent == [], "sans réponse du joueur, rien ne part"

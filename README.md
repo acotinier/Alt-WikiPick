@@ -20,7 +20,7 @@ Collection, paquets, marché aux enchères en direct, échanges, guilde, message
 | Pour qui | téléphone, tablette, ordinateur ; plusieurs joueurs sur une instance | un joueur sur son PC |
 | Installation | héberger une instance ([guide](docs/SELF-HOSTING.md)) puis ouvrir l'adresse ; installable comme une appli (PWA) | télécharger le zip, lancer `WikiPickDesktop.exe` |
 | Connexion | pseudo et mot de passe, transmis une seule fois à wiki-pick.com par **ton** serveur | la vraie page de wiki-pick.com dans une fenêtre : le mot de passe ne passe jamais par l'appli |
-| Menus | 5 onglets en bas (Collection, Paquets, Marché, Social, Moi), sous-onglets par thème | barre latérale regroupée en Jeu / Communauté / Toi |
+| Menus | 6 pages sans sous-onglets (Paquets, Collection, Marché, Social, Récompenses, Profil) : en haut sur ordinateur, en bas sur téléphone | barre latérale regroupée en Jeu / Communauté / Toi |
 | Arène (duels) | salon et Mini-Pack ; le rejeu des duels arrive | complète |
 
 ## Pourquoi ce projet ?
@@ -40,16 +40,23 @@ Ce qui change concrètement :
 
 ## Version web
 
+<img src="docs/screenshots/web-desktop-packs.jpg" alt="Sur ordinateur : le paquet à gauche, les cartes ouvertes à droite" width="720">
+
 <p>
 <img src="docs/screenshots/web-rewards.jpg" alt="Récompenses et série de connexion" width="240"> &nbsp;
-<img src="docs/screenshots/web-guild.jpg" alt="Guilde" width="240"> &nbsp;
-<img src="docs/screenshots/web-market.jpg" alt="Marché en direct" width="240">
+<img src="docs/screenshots/web-market.jpg" alt="Marché en direct et lots feuilletables" width="240">
 </p>
-<img src="docs/screenshots/web-desktop-messages.jpg" alt="Messagerie sur grand écran" width="720">
+<img src="docs/screenshots/web-desktop-progress.jpg" alt="Récompenses sur grand écran : Season Pass, série, événements, trophées" width="720">
+<img src="docs/screenshots/web-desktop-social.jpg" alt="Social sur grand écran : messages, guilde, arène" width="720">
 
-- **Season Pass** : les cinquante niveaux, la récompense choisie en grand, un clic pour la récupérer ; ton niveau tourne autour de ta photo. **Nouveautés** : un onglet pour relire les mises à jour d'Alt-WikiPick. Sur la fiche d'une carte : combien d'exemplaires existent déjà dans le jeu.
+- **Un écran par sujet** : plus de sous-onglets ; sur ordinateur tout est visible d'un coup et seules les listes défilent.
+- **Paquets en direct** : le paquet à gauche, les cartes à droite ; chaque paquet s'affiche dès que le site répond, même au milieu d'un lot. Paquets spéciaux et dorés ouverts un par un ; un tour de roue offert à l'ouverture est signalé.
+- **Les nouveautés du jeu** : roue de Noël (avec un tour accordé par le site, jamais acheté), objectif commun, trophées et titres, albums, liste de souhaits, skins et style du profil.
+- **Pas de doublon d'action** : un double clic ou un réseau qui hésite n'envoie pas deux fois la même écriture (clé d'idempotence).
+
+- **Season Pass** : les cinquante niveaux, la récompense choisie en grand, un clic pour la récupérer ; ton niveau tourne autour de ta photo. **Nouveautés** : relire les mises à jour d'Alt-WikiPick. Sur la fiche d'une carte : combien d'exemplaires existent déjà dans le jeu.
 - **Marché en liste** (vue compacte, en plus de la grille) ; **notifications lues** dès qu'on ouvre la cloche ; étiquettes, cartes masquées, tri par date d'obtention.
-- **Mobile d'abord** : onglets en bas à portée de pouce, feuilles modales qui montent du bas, champs qui ne déclenchent pas le zoom d'iOS, zones de sécurité (encoche, barre d'accueil) respectées. Sur grand écran, les onglets deviennent une colonne à gauche.
+- **Mobile d'abord** : pages en bas à portée de pouce, feuilles modales qui montent du bas, champs qui ne déclenchent pas le zoom d'iOS, zones de sécurité (encoche, barre d'accueil) respectées. Sur grand écran, la navigation passe en haut.
 - **Installable** (PWA) : ajoute-la à l'écran d'accueil ; l'interface s'ouvre instantanément, même avec un réseau lent.
 - **Multi-utilisateurs** : chacun son compte du jeu, sur une instance que tu contrôles (`ALTWP_ALLOWED_USERS`, `ALTWP_MAX_USERS`).
 - **Auto-hébergeable** : un conteneur Docker, HTTPS par un reverse proxy, données dans un seul dossier. Tout est expliqué dans [**docs/SELF-HOSTING.md**](docs/SELF-HOSTING.md).
@@ -149,16 +156,16 @@ gh release create v0.3.0 dist\Alt-WikiPick-windows.zip --title "v0.3.0" --notes 
 
 ## Avertissements
 
-- **Presque aucune automatisation.** Un clic = une action, une à la fois, avec confirmation quand elle engage des pièces ou des cartes. Pas de mise automatique, pas d'ouverture de paquets en boucle, rien qui joue à ta place. **Deux exceptions, que tu lances toi-même** : le *lot de fusions* (double confirmation, une fusion à la fois avec 0,2 s de pause, jusqu'au nombre de cartes choisi, bouton Arrêter) et l'*ouverture de plusieurs paquets d'un coup* (nombre choisi par toi, 20 au plus). Les deux s'arrêtent à la moindre erreur sans réessayer ; l'ouverture de paquets s'arrête aussi dès que le site demande sa vérification. Une fusion ratée détruit ses cartes : lis l'icône « ? » avant de lancer un gros lot. Ni l'appli ni le serveur ne répondent **jamais** à la vérification « es-tu un robot ? » du site : elle te pose la question et transmet ton clic.
+- **Presque aucune automatisation.** Un clic = une action, une à la fois, avec confirmation quand elle engage des pièces ou des cartes. Pas de mise automatique, pas d'ouverture de paquets en boucle, rien qui joue à ta place. **Deux exceptions, que tu lances toi-même** : le *lot de fusions* (double confirmation, une fusion à la fois avec 0,2 s de pause, jusqu'au nombre de cartes choisi, bouton Arrêter) et l'*ouverture de plusieurs paquets d'un coup* (nombre choisi par toi ; appli Windows : 20 au plus ; version web : jusqu'à tout ce que tu as en réserve, 1 000 au plus, avec une seconde confirmation au-delà de 20, jamais les paquets spéciaux). Les deux s'arrêtent à la moindre erreur sans réessayer ; l'ouverture de paquets s'arrête aussi dès que le site demande sa vérification. Une fusion ratée détruit ses cartes : lis l'icône « ? » avant de lancer un gros lot. Ni l'appli ni le serveur ne répondent **jamais** à la vérification « es-tu un robot ? » du site : elle te pose la question et transmet ton clic.
 - Volontairement absents : l'administration, les paiements, les fonctions réservées aux abonnés WIKI-PRO si tu ne l'es pas.
 - **Le jeu n'a pas de conditions d'utilisation publiées.** Un client tiers est utilisé à tes risques ; si tu l'utilises, l'héberges pour d'autres ou le diffuses, prévenir le développeur du jeu est une bonne idée.
-- **État du projet** : le décodage de la collection et des paquets, et la question de vérification de la connexion web, ont été confrontés à de vraies réponses du site ; tout le reste (marché, enchères, échanges, arène, messagerie, guilde, récompenses, connexion par identifiants) suit les formats lus dans le JS public du site et n'a pas été entièrement observé en conditions réelles. L'image Docker n'a pas encore été construite par l'auteur. Si un écran est vide ou décalé, ouvre une [issue](../../issues).
+- **État du projet** : le décodage de la collection et des paquets, et la question de vérification de la connexion web, ont été confrontés à de vraies réponses du site ; tout le reste (marché, enchères, échanges, arène, messagerie, guilde, récompenses, connexion par identifiants, et depuis la 0.6 : roue, objectif commun, trophées, albums, souhaits, skins, paquets spéciaux) suit les formats lus dans le JS public du site et n'a pas été entièrement observé en conditions réelles. L'image Docker n'a pas encore été construite par l'auteur. Si un écran est vide ou décalé, ouvre une [issue](../../issues).
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest tests                       # noyau, appli Windows et serveur web (84 tests, rapides, sans réseau)
+pytest tests                       # noyau, appli Windows et serveur web (199 tests, rapides, sans réseau)
 playwright install chromium
 python tests/ui_smoke.py           # interface de l'appli Windows, dans Chromium
 (cd webapp && npm install) && python tests/web_smoke.py    # interface web de bout en bout
@@ -175,12 +182,13 @@ python tests/ui_smoke.py           # interface de l'appli Windows, dans Chromium
 wikipick/               Le noyau, partagé par le bureau et le web
   service.py            Toute la logique du jeu pour UN joueur : lectures, écritures validées, fichiers locaux
   client.py             Client HTTP (requests) vers wiki-pick.com : session, cookies, tous les appels
+  events.py             Roue, objectif commun, trophées, style, souhaits, albums (lecture et écritures revérifiées)
   parse.py, social.py   Décodage des réponses du site (collection compacte, enchères, guilde, quêtes…) sur liste blanche
   live.py, stream.py    Flux temps réel : une seule connexion, champs filtrés, file d'événements
   store.py, export.py   Fichiers JSON locaux (écriture atomique), export CSV sûr
 desktop/                L'appli Windows : app.py (fenêtre pywebview), web/ (interface sans build), build.bat, run.bat
 server/                 Le serveur web (FastAPI) : connexion, sessions chiffrées, appels sur liste blanche, événements
-webapp/                 L'interface web (Svelte 5 + Vite) : src/routes (un écran = un fichier), src/ui, src/lib
+webapp/                 L'interface web (Svelte 5 + Vite) : src/routes (une page = un fichier), src/parts (panneaux et fenêtres), src/ui, src/lib
 docs/                   API.md (les endpoints du site et leur fiabilité), SELF-HOSTING.md, captures d'écran
 tests/                  Tests unitaires, serveur, et rendu des deux interfaces
 ```

@@ -1,5 +1,6 @@
 <script>
   // Le compte : actualiser, exporter, corbeille, journal des actions, déconnexion.
+  import { untrack } from 'svelte';
   import { call } from '../lib/api.js';
   import { ago, fmt, plural } from '../lib/format.js';
   import { app, collectionChanged, logout, refreshCollection, refreshMe, run, toast, ui } from '../lib/store.svelte.js';
@@ -10,7 +11,7 @@
   import Sheet from '../ui/Sheet.svelte';
 
   let view = $state('menu'), log = $state([]), trash = $state(null), busyLoad = $state(false);
-  $effect(() => { if (!ui.menu) view = 'menu'; });
+  $effect(() => { if (!ui.menu) view = 'menu'; else if (ui.menu === 'trash') untrack(showTrash); }); // la Collection ouvre la corbeille directement
 
   const close = () => (ui.menu = false);
   async function showLog() {

@@ -1,3 +1,7 @@
+<script module>
+  const stack = []; // les fenêtres ouvertes, la dernière au-dessus : Échap ne ferme qu'elle
+</script>
+
 <script>
   // Tiroir par le bas sur mobile, fenêtre centrée sur grand écran. Échap, clic à côté ou bouton pour fermer ; le focus revient où il était.
   import Icon from './Icon.svelte';
@@ -9,12 +13,15 @@
     from = document.activeElement;
     const y = scrollY;
     document.body.style.overflow = 'hidden';
-    const key = (e) => { if (e.key === 'Escape') onclose(); };
+    const me = {};
+    stack.push(me);
+    const key = (e) => { if (e.key === 'Escape' && stack.at(-1) === me) { e.stopImmediatePropagation(); onclose(); } };
     addEventListener('keydown', key);
     queueMicrotask(() => box && box.focus());
     return () => {
       removeEventListener('keydown', key);
-      document.body.style.overflow = '';
+      stack.splice(stack.indexOf(me), 1);
+      if (!stack.length) document.body.style.overflow = '';
       scrollTo(0, y);
       if (from && from.isConnected && from.focus) from.focus({ preventScroll: true });
     };

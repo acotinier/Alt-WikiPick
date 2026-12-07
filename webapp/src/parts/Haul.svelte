@@ -1,5 +1,6 @@
 <script>
   // Une pile de cartes reçue d'un coup (paquet légendaire du Season Pass, par exemple) : toutes visibles, la plus rare en premier.
+  import { call } from '../lib/api.js';
   import { color, plural, rarityRank } from '../lib/format.js';
   import { app, openCard, ui } from '../lib/store.svelte.js';
   import Card from '../ui/Card.svelte';
@@ -7,6 +8,7 @@
   const h = $derived(ui.haul);
   const cards = $derived(h ? [...h.cards].sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity) || Number(b.shiny) - Number(a.shiny)) : []);
   const fresh = $derived(cards.filter((c) => c.new).length);
+  $effect(() => { if (h) call('pack_seen'); }); // « les cartes sont à l'écran », comme le fait le site
 </script>
 
 <Sheet open={!!h} onclose={() => (ui.haul = null)} title={h ? h.title : ''} wide>

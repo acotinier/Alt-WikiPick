@@ -30,7 +30,9 @@
   const toggleHidden = () => { const was = isHidden; return run(() => call('hidden_set', [card.cid], !was), (r) => { setHidden(r.list); toast(was ? 'La carte est de nouveau dans ta collection.' : 'Carte masquée : elle reste à toi, mais disparaît de ta collection.', 'good'); }); };
 
   let d = $state(null), loading = $state(false), open = $state(false), start = $state(10), dur = $state('10m');
-  $effect(() => { if (c) { d = null; open = false; load(c.cid); } });
+  let looks = $state.raw(null); // skins et ornements gagnés, lus seulement sur demande
+  $effect(() => { if (c) { d = null; open = false; looks = null; load(c.cid); } });
+  const loadLooks = () => call('style_get').then((r) => { if (r.ok) looks = [...r.style.skins.map((x) => ({ ...x, kind: 'skin' })), ...r.style.ornaments.map((x) => ({ ...x, kind: 'ornament' }))]; else toast(r.error || 'Indisponible', 'error'); });
   async function load(cid) {
     loading = true;
     const r = await call('load_card', cid);
@@ -62,6 +64,7 @@
   const setAside = (on) => run(() => call('card_for_sale', free[0].id, on), done((r) => (on ? `Mise de côté (${fmt(r.n)} cartes à vendre).` : 'Retirée des cartes à vendre.')));
   const wish = (on) => run(() => call('wish_set', card.cid, on, { name: card.name, desc: card.desc, img: card.img, rarity: card.rarity, lang: card.lang }), done((r) => (r.wished ? 'Ajoutée à tes souhaits : le site te prévient dès qu’elle passe aux enchères.' : 'Retirée de tes souhaits.')));
   const bid = (a) => run(() => call('bid', a.id, a.min), done('Mise placée : tu es en tête.'));
+  const putLook = (l, id) => run(() => call('skin_set', l.kind, l.key, id), () => { toast(id ? `« ${l.name} » posé sur cette carte.` : `« ${l.name} » retiré.`, 'good'); loadLooks(); });
   async function toggleWatch() {
     const r = await call('watch_set', card.cid, card.name, !watched);
     if (r.ok) watch.list = r.list; else toast(r.error || 'Impossible', 'error');
@@ -135,6 +138,18 @@
             </section>
           {/if}
 
+          {#if version.length}
+            <section class="box looks">
+              <h3 class="eyebrow">Skins et ornements</h3>
+              {#if !looks}<button class="btn small looksb" onclick={loadLooks}>Voir ceux que tu as gagnés</button>
+              {:else if !looks.length}<p class="muted">Tu n'en as pas encore.</p>
+              {:else}<div class="row">{#each looks as l (l.kind + l.key)}
+                {@const here = version.some((m) => m.id === l.card_id)}
+                <button class="btn small" class:primary={here} onclick={() => putLook(l, here ? 0 : version[0].id)}>{here ? 'Retirer' : 'Poser'} « {l.name} »</button>
+              {/each}</div>{/if}
+            </section>
+          {/if}
+
           {#if d.extract}<p class="extract" class:open>{d.extract}</p>{#if d.extract.length > 380}<button class="link" onclick={() => (open = !open)}>{open ? 'Réduire' : 'Lire la suite'}</button>{/if}{/if}
           {#each [d.friends.length && `Chez ${d.friends.length > 1 ? 'tes amis' : 'ton ami'} : ${d.friends.join(', ')}`, d.guild.length && `Dans ta guilde : ${d.guild.join(', ')}`,
             d.friend_wishes.length && `${d.friend_wishes.length > 1 ? 'Tes amis la souhaitent' : 'Ton ami la souhaite'} : ${d.friend_wishes.join(', ')}`].filter(Boolean) as t}<p class="muted">{t}</p>{/each}
@@ -166,7 +181,7 @@
   dl { display: grid; margin: 0; border-top: 1px solid var(--line); }
   dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); }
   dt { color: var(--muted); } dd { font-weight: 500; text-align: right; } .pop b { color: var(--ivory); font-weight: 600; }
-  .box { display: grid; gap: 8px; padding: 14px; background: rgba(228, 197, 133, .03); border: 1px solid var(--line); border-radius: var(--rad-l); }
+  .box { display: grid; gap: 8px; padding: 14px; background: rgba(140, 178, 255, .03); border: 1px solid var(--line); border-radius: var(--rad-l); }
   .box h3, .auct h4 { margin: 0; }
   .copy { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: 14px; }
   .st { padding: 1px 9px; font: 600 11.5px/18px var(--sans); border: 1px solid var(--line-2); border-radius: 99px; white-space: nowrap; }

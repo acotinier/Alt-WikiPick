@@ -12,6 +12,12 @@
 {#if relation === 'friends'}<span class="pill good">Ami(e)</span>
 {:else if relation === 'outgoing'}<ConfirmButton small variant="ghost" label="Demande envoyée · annuler" onconfirm={act('remove', 'Demande annulée.')} />
 {:else if relation === 'incoming'}
-  <ConfirmButton small variant="primary" label="Accepter" onconfirm={act('accept', 'Demande acceptée.')} />
-  <ConfirmButton small variant="ghost" label="Refuser" onconfirm={act('decline', 'Demande refusée.')} />
+  <span class="pair">
+    <ConfirmButton small variant="primary" label="Accepter" onconfirm={act('accept', 'Demande acceptée.')} />
+    <ConfirmButton small variant="ghost" label="Refuser" onconfirm={act('decline', 'Demande refusée.')} />
+  </span>
 {:else if relation !== 'self'}<ConfirmButton small variant="primary" label="Ajouter en ami(e)" onconfirm={act('request', `Demande d'ami(e) envoyée à ${name}.`)} />{/if}
+
+<style>
+  .pair { display: inline-flex; gap: 4px; } /* les deux réponses restent côte à côte */
+</style>
